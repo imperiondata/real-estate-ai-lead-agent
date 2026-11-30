@@ -26,6 +26,20 @@ Global `V2_DUAL_WRITE` stays false. The drill prints the observed `os.environ.ge
 
 The worker still sets `store.dual_write = True` on database `v2_process_restart` only. That is how the drill exercises the dual-write code path while the live flag is false. It does not open a second DSN and it does not point `DATABASE_URL` at Render.
 
+## Actual Application Call Path vs. Isolated Drill Harness
+
+Codebase inspection of `config.py` (no `app/config.py` exists in this repo), `main.py`, `database.py`, `agent.py`, `app/agents/`, and `app/migration/dry_run.py` establishes the exact runtime boundary:
+
+1. **Application configuration (`config.py`) & live write path (`main.py` / `app/`):** `Settings` in root `config.py` does **not** declare `V2_DUAL_WRITE`, and **no** live HTTP endpoint, webhook handler, or chat/CRM service in `main.py` or `app/` currently invokes `apply_dual_write` or writes to `v2.*` tables. All live runtime traffic writes strictly to V1 tables (`public` schema) and does not execute shadow dual-writes.
+2. **Activation guard (`app/migration/dry_run.py` & `os.environ`):**
+   - Inside the pure rule module `app/migration/dry_run.py`, `DryRunStore.__init__` initializes `self.dual_write = False` and `self.read_source = "v1"`. `apply_dual_write(store, aggregate, ...)` asserts V1 immutability (`store.assert_v1_unchanged()`) and returns `{"status": "skipped", "reason": "dual_write_off"}` immediately when `store.dual_write` is false.
+   - At the process environment boundary, `_observed_dual_write_flag()` (`app/migration/process_restart_drill.py:43-46`, `app/migration/post_cutover_rollback_drill.py:140-143`) reads `os.environ.get("V2_DUAL_WRITE", "false")`. `post_cutover_rollback_drill.py:420-422` refuses to run unless `flag == "false"`.
+3. **Durable failure tracking (`dual_write_failures`) & reconciliation (`reconcile_table` / `reconcile_all`):**
+   - `DryRunStore.failures` is strictly in-memory and lost on process death. In Postgres drills, partial/failed writes are committed independently to `dual_write_failures` (`phase`, `status`, plus `tenant_key`, `v1_lead_id`, `written`, `missing`, `error`, `retry_count` in `isolated_drill.py`) so a restarted OS process (`--readback` -> `--recover`) can detect the open phase and replay only missing tables idempotently (`ON CONFLICT DO NOTHING` / `retry_missing`).
+   - Transient failures retry up to `RETRY_CAP = 5` (backoff 1, 2, 4, 8, 16 minutes); `schema_invalid` errors (`classify_failure`) reject immediately without partial inserts or retries and block read cutover (`store.read_cut_blocked`).
+   - `reconcile_table` and `reconcile_all` (`app/migration/dry_run.py:333-401`) compare per-tenant counts, missing/extra primary keys, SHA-256 `row_digest` over all mapped `TABLES` columns (redacting PII while hashing `SECRET_COLUMNS`), and `orphan_ids`, explicitly refusing `rejected_selected_field_checksum`.
+4. **Contrast with the isolated drill harness:** Whereas live application traffic never toggles dual-write (`V2_DUAL_WRITE=false`, `config.py` unconfigured, zero `apply_dual_write` callers in `main.py`/`app/agents/`), the isolated drill workers (`app/migration/process_restart_worker.py:134` and `app/migration/post_cutover_rollback_drill.py:448`) explicitly set `store.dual_write = True` in memory against throwaway loopback databases (`v2_process_restart`, `v2_post_cutover_rollback` on `127.0.0.1`) solely to exercise `apply_dual_write` and recovery SQL while global `V2_DUAL_WRITE` stays `"false"`.
+
 ## Injected case
 
 `v2_success_v1_failure` is synthetic. `fail_tables_for_case` returns `["v1_leads"]` only for that case name. The worker then upserts `decision["written"]` through `production_upsert_order`, which commits `v1_leads` before `v2.leads` when both are present.

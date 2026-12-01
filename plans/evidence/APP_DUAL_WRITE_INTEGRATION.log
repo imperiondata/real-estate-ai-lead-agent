@@ -1,0 +1,33 @@
+# command: venv\Scripts\python.exe -m pytest tests/test_v2_app_dual_write_integration.py -v -s
+# database: postgresql://realestate:***@127.0.0.1:5432/v2_app_dual_write_test (disposable synthetic DB on loopback)
+# live_database_used=false render_used=false staging_claim=false global_default_V2_DUAL_WRITE=false
+
+============================= test session starts =============================
+platform win32 -- Python 3.12.4, pytest-9.1.1, pluggy-1.6.0 -- C:\Internship\real_estate_agent\venv\Scripts\python.exe
+cachedir: .pytest_cache
+rootdir: C:\Internship\real_estate_agent
+configfile: pytest.ini
+plugins: anyio-4.14.2, asyncio-1.3.0
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 4 items
+
+tests/test_v2_app_dual_write_integration.py::test_default_dual_write_flag_is_false_and_writes_v1_only 
+APP_DW_SCENARIO_A V2_DUAL_WRITE=false v1_leads=1 v2_sessions=0 v2_leads=0 v2_messages=0 v2_webhook_logs=0
+PASSED
+tests/test_v2_app_dual_write_integration.py::test_dual_write_enabled_lead_create_and_update 
+APP_DW_SCENARIO_B V2_DUAL_WRITE=true v1_lead_id=1 stage=Contacted budget=95L reconcile_ok=true
+PASSED
+tests/test_v2_app_dual_write_integration.py::test_dual_write_enabled_messages_and_webhook_ingestion 
+APP_DW_SCENARIO_C V2_DUAL_WRITE=true webhook_sid=SM_APP_DW_WH_001 v1_wh=1 v2_wh=1 v1_msgs=2 v2_msgs=2 reconcile_ok=true
+PASSED
+tests/test_v2_app_dual_write_integration.py::test_partial_failure_os_kill_restart_recovery_idempotent_and_reconcile 
+APP_DW_SCENARIO_D V2_DUAL_WRITE=true killed_pid=22740 recovered_pid=25976 pids_differ=true failure_status=resolved duplicate=false reconcile_ok=true
+PASSED
+
+============================== warnings summary ===============================
+venv\Lib\site-packages\fastapi\testclient.py:1
+  C:\Internship\real_estate_agent\venv\Lib\site-packages\fastapi\testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+======================== 4 passed, 1 warning in 20.93s ========================

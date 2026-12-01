@@ -220,6 +220,20 @@ def finalize_turn(db, session, lead, f_state):
         f_state.follow_up_status = "stopped"
         f_state.next_follow_up_at = None
     db.commit()
+    from app.migration.app_dual_write import dual_write_lead_aggregate
+
+    dual_write_lead_aggregate(db, session, lead)
+
+
+def _save_and_dual_write_message(db: DBSession, session_id: str, client_id: int, role: str, content: str):
+    """Persist a V1 Message row and shadow-upsert via V2 dual-write when enabled."""
+    from app.migration.app_dual_write import dual_write_messages
+
+    msg = Message(session_id=session_id, client_id=client_id, role=role, content=content)
+    db.add(msg)
+    db.commit()
+    dual_write_messages(db, msg)
+    return msg
 
 
 def _has_recent_duplicate_message(db: DBSession, session_id: str, content: str, minutes: int = 5) -> bool:
@@ -637,6 +651,9 @@ async def process_chat(session_id: str, user_message: str, db: DBSession, client
             lead.phone = raw_phone
 
     db.commit()
+    from app.migration.app_dual_write import dual_write_lead_aggregate
+
+    dual_write_lead_aggregate(db, session, lead)
 
     from models import FollowUpState
     f_state = db.query(FollowUpState).filter(FollowUpState.session_id == session_id).first()
@@ -702,21 +719,28 @@ async def process_chat(session_id: str, user_message: str, db: DBSession, client
             "We won't send further follow-ups. Reply if you need a human agent."
         )
         # P3.3: Background re-run should not insert duplicate messages
+        user_msg = None
         if not is_background or not _has_recent_duplicate_message(db, session_id, user_message):
-            db.add(Message(session_id=session_id, client_id=client_id, role="user", content=user_message))
-        db.add(Message(session_id=session_id, client_id=client_id, role="assistant", content=opt_out_reply))
+            user_msg = Message(session_id=session_id, client_id=client_id, role="user", content=user_message)
+            db.add(user_msg)
+        opt_out_msg = Message(session_id=session_id, client_id=client_id, role="assistant", content=opt_out_reply)
+        db.add(opt_out_msg)
         if f_state:
             f_state.follow_up_status = "stopped"
             f_state.next_follow_up_at = None
         session.status = "closed"
         db.commit()
+        from app.migration.app_dual_write import dual_write_messages
+
+        dual_write_messages(db, user_msg, opt_out_msg)
         finalize_turn(db, session, lead, f_state)
         return opt_out_reply
 
     # P3.3: Background re-run should not insert duplicate user messages
     if not is_background or not _has_recent_duplicate_message(db, session_id, user_message):
-        db.add(Message(session_id=session_id, client_id=client_id, role="user", content=user_message))
-    db.commit()
+        _save_and_dual_write_message(db, session_id, client_id, "user", user_message)
+    else:
+        db.commit()
 
     # PERFORMANCE: Instant-Reply Intercept
     # Bypasses Gemini completely for basic generic texts to deliver 0ms backend latency
@@ -736,8 +760,7 @@ async def process_chat(session_id: str, user_message: str, db: DBSession, client
 
     if msg_clean in INSTANT_REPLIES and not is_mid_conversation:
         local_reply = INSTANT_REPLIES[msg_clean]
-        db.add(Message(session_id=session_id, client_id=client_id, role="assistant", content=local_reply))
-        db.commit()
+        _save_and_dual_write_message(db, session_id, client_id, "assistant", local_reply)
 
         # Log the response speed for the ROI dashboard
         total_latency_ms = round((time.time() - start_time) * 1000)
@@ -815,8 +838,7 @@ async def process_chat(session_id: str, user_message: str, db: DBSession, client
             else:
                 local_reply = "Great! To find the best match, could you tell me which area in Pune you're interested in, and your approximate budget?"
 
-            db.add(Message(session_id=session_id, client_id=client_id, role="assistant", content=local_reply))
-            db.commit()
+            _save_and_dual_write_message(db, session_id, client_id, "assistant", local_reply)
             total_latency_ms = round((time.time() - start_time) * 1000)
             asyncio.create_task(
                 log_event_async(session_id, "message_sent", latency_ms=total_latency_ms, agent_type="AI",
@@ -836,8 +858,7 @@ async def process_chat(session_id: str, user_message: str, db: DBSession, client
         guardrail_reply = "I'd be happy to help! Which specific area in Pune are you looking into? (e.g., Wakad, Kharadi, Baner)"
 
     if guardrail_reply:
-        db.add(Message(session_id=session_id, client_id=client_id, role="assistant", content=guardrail_reply))
-        db.commit()
+        _save_and_dual_write_message(db, session_id, client_id, "assistant", guardrail_reply)
         logger.info(f"GUARDRAIL_INTERCEPT | session={session_id} | bypassed LLM")
         finalize_turn(db, session, lead, f_state)
         return guardrail_reply
@@ -928,8 +949,7 @@ async def process_chat(session_id: str, user_message: str, db: DBSession, client
             logger.debug("handoff bus publish skipped: %s", _bus_exc)
 
         handoff_reply = "I completely understand. I have paused my automated responses and alerted our human team. An expert will review our chat and reach out to you shortly!"
-        db.add(Message(session_id=session_id, client_id=client_id, role="assistant", content=handoff_reply))
-        db.commit()
+        _save_and_dual_write_message(db, session_id, client_id, "assistant", handoff_reply)
         finalize_turn(db, session, lead, f_state)
         return handoff_reply
 
@@ -1258,8 +1278,7 @@ async def process_chat(session_id: str, user_message: str, db: DBSession, client
                     f"Our team is here to help — please reach us directly at *{support_num}* "
                     "or try again in a few minutes. Apologies for the inconvenience! 🙏"
                 )
-                db.add(Message(session_id=session_id, client_id=client_id, role="assistant", content=fallback))
-                db.commit()
+                _save_and_dual_write_message(db, session_id, client_id, "assistant", fallback)
                 finalize_turn(db, session, lead, f_state)
                 return fallback
             if attempt < max_retries - 1:
@@ -1273,8 +1292,7 @@ async def process_chat(session_id: str, user_message: str, db: DBSession, client
                     f"Our team is here to help — please reach us directly at *{support_num}* "
                     "or try again in a few minutes. Apologies for the inconvenience! 🙏"
                 )
-                db.add(Message(session_id=session_id, client_id=client_id, role="assistant", content=fallback))
-                db.commit()
+                _save_and_dual_write_message(db, session_id, client_id, "assistant", fallback)
                 finalize_turn(db, session, lead, f_state)
                 return fallback
 
@@ -1632,8 +1650,7 @@ async def process_chat(session_id: str, user_message: str, db: DBSession, client
 
     # Save Gemini's textual response to the Message table (skip if already saved inside tool call block)
     if not locals().get('message_saved', False):
-        db.add(Message(session_id=session_id, client_id=client_id, role="assistant", content=final_text))
-        db.commit()
+        _save_and_dual_write_message(db, session_id, client_id, "assistant", final_text)
 
     # Log the response speed for the ROI dashboard
     total_latency_ms = round((time.time() - start_time) * 1000)

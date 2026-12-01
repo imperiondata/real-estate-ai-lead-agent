@@ -63,6 +63,9 @@ class Settings(BaseSettings):
     ADMIN_EMAIL: str = ""
     WEBHOOK_BASE_URL: str = ""
 
+    # V2 Shadow Dual-Write Flag — MUST stay False by default until Phase 2 cutover approval.
+    V2_DUAL_WRITE: bool = False
+
     # Production flag — set to true on Render
     IS_PRODUCTION: bool = False
 

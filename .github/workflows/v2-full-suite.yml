@@ -43,7 +43,7 @@ jobs:
       # Throwaway runner values. Not production secrets.
       # ADMIN_API_KEY must be set before pytest imports settings. An empty
       # value makes /api/v1/lifecycle/events return 500 before the 404 check.
-      JWT_SECRET_KEY: ci-only-not-a-production-secret
+      JWT_SECRET_KEY: ci-only-not-a-production-secret-0123456789abcdef0123456789abcdef
       ADMIN_API_KEY: ci-only-not-a-production-secret
     steps:
       - uses: actions/checkout@v4

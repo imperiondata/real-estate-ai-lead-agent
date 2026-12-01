@@ -423,7 +423,7 @@ def test_dlq_fails_closed_on_tenant_mismatch():
 # 5. Deep Cross-Tenant Negative-Access Isolation Tests (Read, Update, Delete, Export, Webhook)
 # --------------------------------------------------------------------------- #
 
-def test_cross_tenant_negative_access_deep():
+def test_cross_tenant_negative_access_deep(monkeypatch):
     """Exhaustive Negative-Access Test Suite:
 
     Proves Client B receives 403/404 when targeting Client A's resources across:
@@ -434,6 +434,16 @@ def test_cross_tenant_negative_access_deep():
     - EXPORT: Client B export excludes Client A records
     - WEBHOOK / QUERY STRING: Query-string key rejection (400)
     """
+    import warnings
+    import jwt as pyjwt
+    import auth as auth_mod
+    from app.api import events as events_api_mod
+
+    test_64b_secret = "p0-test-hs256-signing-secret-64bytes-0123456789abcdef0123456789a"
+    assert len(test_64b_secret.encode("utf-8")) == 64
+    monkeypatch.setattr(auth_mod, "SECRET_KEY", test_64b_secret)
+    monkeypatch.setattr(events_api_mod, "SECRET_KEY", test_64b_secret)
+
     db = SessionLocal()
     try:
         # 1. Setup Tenant A
@@ -468,8 +478,15 @@ def test_cross_tenant_negative_access_deep():
             cb.is_active = True
             db.commit()
 
-        # Generate JWT Bearer tokens for Dashboard operations
-        jwt_b = create_access_token(data={"sub": str(cb.id)})
+        # Generate JWT Bearer tokens for Dashboard operations (verify zero weak-key warnings)
+        with warnings.catch_warnings(record=True) as caught_warnings:
+            warnings.simplefilter("always")
+            jwt_b = create_access_token(data={"sub": str(cb.id)})
+        assert not [
+            w for w in caught_warnings
+            if "InsecureKeyLengthWarning" in type(w.message).__name__
+            or "below the minimum recommended length" in str(w.message)
+        ]
 
         # Ensure session and private lead for Tenant A
         session_a = db.query(SessionModel).filter(SessionModel.id == "deep_session_a").first()
@@ -630,3 +647,40 @@ def test_s3_backup_mock_execution_moto():
     assert rule["Filter"]["Prefix"] == "postgres/automated/"
     assert rule["Expiration"]["Days"] == 30
     assert rule["NoncurrentVersionExpiration"]["NoncurrentDays"] == 7
+
+
+# --------------------------------------------------------------------------- #
+# 7. Runtime JWT Secret Length Validation (No Weak < 32-Byte Signing Key)
+# --------------------------------------------------------------------------- #
+
+def test_runtime_jwt_secret_length_validation():
+    """Verify runtime JWT config enforces >= 32-byte HS256 secret and no weak default."""
+    import warnings
+    import jwt as pyjwt
+    from auth import MIN_JWT_SECRET_BYTES, SECRET_KEY, validate_jwt_secret_key
+    from config import Settings
+
+    assert MIN_JWT_SECRET_BYTES == 32
+    # Config field defaults to empty string — never a weak hardcoded secret.
+    assert Settings.model_fields["JWT_SECRET_KEY"].default == ""
+    assert len(SECRET_KEY.encode("utf-8")) >= 32
+
+    for bad in (None, "", "   ", "super-secret-jwt-key-replace-in-prod", "a" * 31):
+        with pytest.raises(RuntimeError):
+            validate_jwt_secret_key(bad)
+
+    key_32 = "b" * 32
+    key_64 = "c" * 64
+    assert validate_jwt_secret_key(key_32) == key_32
+    assert validate_jwt_secret_key(key_64) == key_64
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        tok = pyjwt.encode({"sub": "1"}, key_64, algorithm="HS256")
+        decoded = pyjwt.decode(tok, key_64, algorithms=["HS256"])
+        assert decoded["sub"] == "1"
+    assert not [
+        w for w in caught
+        if "InsecureKeyLengthWarning" in type(w.message).__name__
+        or "below the minimum recommended length" in str(w.message)
+    ]

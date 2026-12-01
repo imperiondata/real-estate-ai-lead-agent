@@ -964,6 +964,10 @@ async def process_unified_lead(payload: LeadIngestionPayload, db: DBSession, cli
         # Field updates still debounced via crm_resync_job.
     # --------------------------------------------------------
 
+    from app.migration.app_dual_write import dual_write_lead_aggregate
+
+    dual_write_lead_aggregate(db, session, lead)
+
     # Now delegate the core logic to the selected chat pipeline
     reply = await _select_chat_fn()(
         scoped_session_id,
@@ -974,6 +978,8 @@ async def process_unified_lead(payload: LeadIngestionPayload, db: DBSession, cli
     )
     # Refresh lead after chat extraction so bus payloads carry latest fields.
     db.refresh(lead)
+    db.refresh(session)
+    dual_write_lead_aggregate(db, session, lead)
     lead_id = lead.id
     source_channel = payload.source or "api"
     message = payload.message or ""
@@ -1091,6 +1097,12 @@ def acknowledge_notification(
                 lead.assigned_agent = agent.name
 
     db.commit()
+    if lead:
+        from app.migration.app_dual_write import dual_write_lead_aggregate, is_dual_write_enabled
+
+        if is_dual_write_enabled():
+            sess = db.query(models.Session).filter(models.Session.id == lead.session_id).first()
+            dual_write_lead_aggregate(db, sess, lead)
     return {"status": "success", "message": "Lead successfully claimed and alert acknowledged."}
 
 @app.post("/api/v1/whatsapp")
@@ -1132,12 +1144,17 @@ async def whatsapp_webhook(
 
         # Task 1: Duplicate Message Protection (P3.4: insert-first with IntegrityError)
         try:
-            db.add(models.WebhookLog(message_sid=dedupe_sid))
+            wh_log = models.WebhookLog(message_sid=dedupe_sid)
+            db.add(wh_log)
             db.commit()
         except IntegrityError:
             db.rollback()
             logger.info(f"Duplicate message ignored (race): {dedupe_sid}")
             return Response(content="<Response></Response>", media_type="application/xml")
+
+        from app.migration.app_dual_write import dual_write_webhook_log
+
+        dual_write_webhook_log(db, wh_log)
 
         # Race window under Twilio ~15s HTTP limit. Turn runs in a task that owns
         # its own SessionLocal + session_lock for the full duration (not cancelled).
@@ -1245,12 +1262,17 @@ async def incoming_sms_webhook(
         # Task 1: Duplicate Message Protection (P3.4: insert-first with IntegrityError)
         if MessageSid:
             try:
-                db.add(models.WebhookLog(message_sid=MessageSid))
+                wh_log = models.WebhookLog(message_sid=MessageSid)
+                db.add(wh_log)
                 db.commit()
             except IntegrityError:
                 db.rollback()
                 logger.info(f"Duplicate SMS message ignored (race): {MessageSid}")
                 return Response(content="<Response></Response>", media_type="application/xml")
+
+            from app.migration.app_dual_write import dual_write_webhook_log
+
+            dual_write_webhook_log(db, wh_log)
 
         # P3.5: Use client-scoped session id for FollowUpState lookup and lock
         raw_from = From
@@ -1699,6 +1721,11 @@ def update_lead_stage(
     ))
 
     db.commit()
+    from app.migration.app_dual_write import dual_write_lead_aggregate, is_dual_write_enabled
+
+    if is_dual_write_enabled():
+        sess = db.query(models.Session).filter(models.Session.id == lead.session_id).first()
+        dual_write_lead_aggregate(db, sess, lead)
     return {"status": "success", "lead_id": lead.id, "stage": lead.funnel_stage}
 
 

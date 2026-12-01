@@ -15,10 +15,24 @@ from database import get_db
 
 load_dotenv()
 
+MIN_JWT_SECRET_BYTES = 32
+
+
+def validate_jwt_secret_key(secret: str | None) -> str:
+    """Enforce a non-empty, non-placeholder HS256 secret of at least 32 bytes."""
+    if not secret or not secret.strip():
+        raise RuntimeError("CRITICAL SECURITY RISK: JWT_SECRET_KEY is missing or insecure in .env.")
+    if secret == "super-secret-jwt-key-replace-in-prod":
+        raise RuntimeError("CRITICAL SECURITY RISK: JWT_SECRET_KEY is missing or insecure in .env.")
+    if len(secret.encode("utf-8")) < MIN_JWT_SECRET_BYTES:
+        raise RuntimeError(
+            f"CRITICAL SECURITY RISK: JWT_SECRET_KEY must be at least {MIN_JWT_SECRET_BYTES} bytes for HS256."
+        )
+    return secret
+
+
 # Constants
-SECRET_KEY = os.getenv("JWT_SECRET_KEY")
-if not SECRET_KEY or SECRET_KEY == "super-secret-jwt-key-replace-in-prod":
-    raise RuntimeError("CRITICAL SECURITY RISK: JWT_SECRET_KEY is missing or insecure in .env.")
+SECRET_KEY = validate_jwt_secret_key(os.getenv("JWT_SECRET_KEY"))
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 24 * 7  # 7 Days for dashboard
 

@@ -348,6 +348,12 @@ class WhatsAppAgent:
                     if not lead.is_negotiating:
                         lead.is_negotiating = True
                         db.commit()
+
+                from app.migration.app_dual_write import dual_write_lead_aggregate, is_dual_write_enabled
+
+                if is_dual_write_enabled():
+                    sess = db.query(Session).filter(Session.id == session_id).first()
+                    dual_write_lead_aggregate(db, sess, lead)
                     try:
                         from app.events.negotiation import publish_negotiation_started
 
@@ -443,8 +449,12 @@ class WhatsAppAgent:
                 tool_reply = f"Hi {name}, here is the {label} for {pt} in {loc}."
             else:
                 tool_reply = generate_brochure(lead) if intent == "brochure" else generate_floorplan(lead)
-            db.add(Message(session_id=session_id, client_id=client_id, role="assistant", content=tool_reply))
+            tool_msg = Message(session_id=session_id, client_id=client_id, role="assistant", content=tool_reply)
+            db.add(tool_msg)
             db.commit()
+            from app.migration.app_dual_write import dual_write_messages
+
+            dual_write_messages(db, tool_msg)
             if dispatch_via_ae:
                 await self._dispatch_outbound(session_id, client_id, lead, tool_reply, tool=intent, media_url=media_url)
                 if media_url:

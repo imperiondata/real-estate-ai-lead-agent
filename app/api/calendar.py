@@ -122,7 +122,17 @@ async def confirm_slot(
     if lead is None:
         raise HTTPException(status_code=404, detail="Lead not found")
 
+    from app.industry.profile_guard import ProfileGuardError, assert_booking_allowed
+    from app.industry.tenant_profile import resolve_active_profile
+
     lead.visit_date = body.visit_date
+    profile = resolve_active_profile(current_client)
+    try:
+        assert_booking_allowed(profile, lead, score=lead.conversion_probability)
+    except ProfileGuardError as exc:
+        db.rollback()
+        raise HTTPException(status_code=422, detail=str(exc))
+
     if lead.funnel_stage not in ("Appointment Scheduled", "Closed Won", "Lost"):
         lead.funnel_stage = "Appointment Scheduled"
     db.commit()

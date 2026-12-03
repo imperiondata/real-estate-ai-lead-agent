@@ -12,7 +12,7 @@ live engine.
 from __future__ import annotations
 
 import re
-from typing import Any, Iterable
+from typing import Any, Iterable, Optional
 
 _CAMEL = re.compile(r"([a-z0-9])([A-Z])")
 
@@ -167,6 +167,47 @@ def _iter_list_strings(node: Any, prefix: str = "") -> Iterable[str]:
                 yield item
             elif isinstance(item, (dict, list)):
                 yield from _iter_list_strings(item, prefix)
+
+
+def _field_value(fields: Any, key: str) -> Any:
+    if isinstance(fields, dict):
+        return fields.get(key)
+    return getattr(fields, key, None)
+
+
+def _is_present(value: Any) -> bool:
+    if value is None:
+        return False
+    if isinstance(value, str):
+        return bool(value.strip())
+    return True
+
+
+def assert_booking_allowed(profile: dict, fields: Any, *, score: Optional[int] = None) -> None:
+    """Reject a booking that misses a profile field or the published floor.
+
+    ``fields`` is a dict or an ORM row. The prompt is advisory; this function is
+    the code gate. ``booking_min_score`` is published, never tenant-overridable.
+    """
+    # ``name`` and ``phone`` are global columns, not profile fields (the schema
+    # forbids them inside the profile), but no booking is valid without them.
+    required = list(profile["qualification_schema"].get("required_for_booking") or [])
+    for global_field in ("name", "phone"):
+        if global_field not in required:
+            required.append(global_field)
+    missing = [key for key in required if not _is_present(_field_value(fields, key))]
+    if missing:
+        raise ProfileGuardError("booking_field_missing", ",".join(missing))
+
+    if score is None:
+        raise ProfileGuardError("booking_score_missing", "no conversion probability")
+    floor = profile.get("booking_min_score")
+    if floor is None:
+        floor = profile["scoring_rules"]["temperature"]["hot_min_probability"]
+    if int(score) < int(floor):
+        raise ProfileGuardError(
+            "booking_score_below_minimum", f"{int(score)} < {int(floor)}"
+        )
 
 
 def assert_publish_safe(document: dict) -> None:

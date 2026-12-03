@@ -111,9 +111,10 @@ def track_a_db():
 
 
 def test_alembic_tree_has_exactly_one_head() -> None:
+    """One head, not one revision. 0002 sits on 0001."""
     script = ScriptDirectory.from_config(_alembic_config())
-    assert script.get_heads() == ["0001_agency_tenant"]
-    assert len(list(script.walk_revisions())) == 1
+    assert script.get_heads() == ["0002_rls_portfolio"]
+    assert len(list(script.walk_revisions())) == 2
 
 
 def test_revision_creates_every_track_a_table(track_a_db: str) -> None:

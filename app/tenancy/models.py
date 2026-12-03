@@ -5,8 +5,11 @@ These tables are intentionally declared on a **separate** declarative base.
 V1 CI schema. Attaching Track A tables to ``database.Base`` would silently
 create them in the V1 database without RLS. Keep them isolated.
 
-Schema is owned by ``alembic/versions/0001_agency_tenant.py``. The models here
-exist so tests, routes, and migrations share one definition of the shape.
+Table shape is owned by ``alembic/versions/0001_agency_tenant.py``. RLS roles,
+policies, and ``get_agency_portfolio_metrics`` are owned by
+``alembic/versions/0002_rls_portfolio.py``. The models here exist so tests,
+routes, and migrations share one definition of the shape. RLS is not declared
+on this base, and ``scripts/ci_bootstrap_db.py`` must not create these tables.
 """
 
 from __future__ import annotations

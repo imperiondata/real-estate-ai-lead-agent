@@ -1,15 +1,18 @@
-# Agency / Tenant ER — Track A, revision 0001
+# Agency / Tenant ER — Track A, revisions 0001 and 0002
 
 ```text
-PRE-MERGE DRAFT. Revision 0001 only. Track B tables (industry_profiles,
-tenant_id on pricing_rules and inventory_units) are not in this diagram.
+PRE-MERGE DRAFT. Revisions 0001 (tables) and 0002 (local RLS + portfolio
+function). Track B tables (industry_profiles, tenant_id on pricing_rules and
+inventory_units) are not in this diagram and are not revision 0002.
 Not the Checkpoint 4 artifact.
+Local RLS proof is not staging evidence: staging_claim=false, render_used=false,
+live_database_used=false. M-16 remains Target-only.
 ```
 
 **Branch:** `feat/v2-multi-industry-staging` (cut from `836079ac5e22bea8962a5bb51f353931132854ab`)
-**Migration:** `alembic/versions/0001_agency_tenant.py`
-**Head:** `0001_agency_tenant` (single head)
-**Scope:** schema only. RLS roles, policies, and `get_agency_portfolio_metrics` are not in this revision.
+**Migrations:** `alembic/versions/0001_agency_tenant.py`, `alembic/versions/0002_rls_portfolio.py`
+**Head:** `0002_rls_portfolio` (single head; chain length 2)
+**Scope:** schema plus local RLS. Not applied to Render. `SessionLocal` is unchanged and still does not set `app.current_tenant_id`.
 
 ## 1. Diagram
 
@@ -137,7 +140,7 @@ assigned a tenant that belongs to a different agency.
 | `export_jobs` | Section 4 requires enqueue-time `actor_user_id`, `actor_role`, `tenant_id` and a re-check before serving a file. |
 | `webhook_destinations`, `tenant_webhook_events` | Section 5 requires the tenant to come from a server-side destination map, never the payload. |
 | Separate declarative base | `scripts/ci_bootstrap_db.py` runs `models.Base.metadata.create_all`. Track A tables must not leak into the V1 CI schema without RLS. |
-| No RLS in 0001 | RLS roles and policies need the staging database decision. They land in a later revision; this revision does not claim isolation. |
+| No RLS in 0001 | The 0001 comment deferred RLS until a staging database existed. That deferral was wrong for the code. 0001 itself still does not enable RLS. 0002 adds the roles and policies on a throwaway local database. That is not a staging proof and does not claim isolation is shipped. |
 
 ## 3. DDL (0001)
 
@@ -322,10 +325,62 @@ BEFORE UPDATE ON tenants
 FOR EACH ROW EXECUTE FUNCTION forbid_tenant_agency_change();
 ```
 
-## 4. Not in this revision
+## 4. Revision 0002 — RLS and portfolio function
 
-- RLS roles (`imperion_app`, `imperion_metrics_reader`), `ENABLE`/`FORCE ROW LEVEL SECURITY`, policies, and `get_agency_portfolio_metrics`.
-- `industry_profiles` and `tenant_id` on `pricing_rules` / `inventory_units` (Track B, revision `0002`).
-- Application role wiring. `SessionLocal` still connects as the current V1 role.
+Local proof only. `staging_claim=false`. `render_used=false`. `live_database_used=false`. This revision does not close M-16. `SessionLocal` still does not set `app.current_tenant_id`. V1 tables are not altered and do not have `FORCE ROW LEVEL SECURITY`.
+
+Roles, both `NOLOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE`. No password is stored in git. A staging login password is not this revision's job. `CREATE ROLE` / `DROP ROLE` run outside the Alembic transaction because roles are cluster-wide and survive `DROP DATABASE`.
+
+| Role | Purpose |
+|---|---|
+| `imperion_app` | Application role. Policies are `TO imperion_app`, not `TO PUBLIC`. Owns zero tables. |
+| `imperion_metrics_reader` | Owner of `get_agency_portfolio_metrics`. `NOLOGIN`. `imperion_app` is not a member of this role. |
+
+`ENABLE` and `FORCE ROW LEVEL SECURITY` on these nine tables only:
+
+- `tenants` (policy compares `id`)
+- `tenant_memberships` (policy compares `tenant_id`)
+- `team_member_tenant_assignments` (policy compares `tenant_id`)
+- `onboarding_workflows` (policy compares `tenant_id`)
+- `onboarding_step_logs` (no `tenant_id` column; policy resolves the tenant through `onboarding_workflows.workflow_id`. `0001` is not rewritten to add a column.)
+- `tenant_secrets` (policy compares `tenant_id`)
+- `export_jobs` (policy compares `tenant_id`)
+- `webhook_destinations` (policy compares `tenant_id`)
+- `tenant_webhook_events` (policy compares `tenant_id`)
+
+Not on `agencies`, `users`, `agency_memberships`, or any V1 table.
+
+Predicate. The only GUC is `app.current_tenant_id`. There is no `app.current_agency_id`. Unset or empty returns no rows. A non-UUID raises `22P02`. The GUC is not defaulted and the error is not caught.
+
+```sql
+nullif(current_setting('app.current_tenant_id', true), '') IS NOT NULL
+AND <col> = nullif(current_setting('app.current_tenant_id', true), '')::uuid
+```
+
+`get_agency_portfolio_metrics(p_agency_id uuid, p_user_id uuid)` returns `tenant_id`, `industry_key`, `industry_profile_version`. It is `SECURITY DEFINER`, owner `imperion_metrics_reader`, `SET search_path = public`. `EXECUTE` is revoked from `PUBLIC` and granted only to `imperion_app`.
+
+Because that owner is `NOBYPASSRLS`, `FORCE` applies inside the function too. A second policy, `FOR SELECT TO imperion_metrics_reader USING (true)`, exists on `tenants` and `team_member_tenant_assignments` only. That is not a bypass:
+
+- the role is `NOLOGIN`
+- `imperion_app` is not a member of it
+- `EXECUTE` is not granted to `PUBLIC`
+- the function reads `agency_memberships` and rejects anyone who is not an active `agency_owner` or `agency_member` for that agency
+
+Direct `SELECT` on `agency_memberships` is revoked from `imperion_app`. `GRANT SELECT` on that table goes to the function owner only. The table has no tenant GUC policy because it has no `tenant_id`.
+
+| Caller | Result |
+|---|---|
+| `agency_owner` | tenants whose `agency_id` is `p_agency_id`. A standalone tenant (`agency_id IS NULL`) is not in that set. Another agency's tenants are not in that set. |
+| `agency_member` | only rows in `team_member_tenant_assignments` for that agency/user pair. No assignment is an empty result, not an exception. |
+| no row, revoked status, or any other role | `42501` and the message `unauthorized agency portfolio access` |
+
+`users.role` is not consulted. A user whose column says `agency_owner` but whose membership is missing or revoked is unauthorized.
+
+## 5. Not in these revisions
+
+- Track B `industry_profiles` and `tenant_id` on `pricing_rules` / `inventory_units`. Those are not revision `0002`. They wait for a later revision after PR #5. This document does not add them.
+- Application role wiring. `SessionLocal` still connects as the current V1 role and never sets `app.current_tenant_id`.
+- Composite tenant foreign keys and `FORCE RLS` on V1 `leads`, `messages`, and `webhook_logs`. Enabling that while `SessionLocal` does not set the GUC would fail the current app closed. That remains a release blocker. It is not an M-16 closure.
+- Staging execution. No `evidence/staging/STAGING_POSTGRES_RLS_PROOF`.
 
 M-16 therefore remains **`Target-only`** in `plans/V2_CONSOLIDATED_STATUS_MATRIX.md`.

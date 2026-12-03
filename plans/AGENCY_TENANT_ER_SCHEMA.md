@@ -379,8 +379,20 @@ Direct `SELECT` on `agency_memberships` is revoked from `imperion_app`. `GRANT S
 ## 5. Not in these revisions
 
 - Track B `industry_profiles` and `tenant_id` on `pricing_rules` / `inventory_units`. Those are not revision `0002`. They wait for a later revision after PR #5. This document does not add them.
-- Application role wiring. `SessionLocal` still connects as the current V1 role and never sets `app.current_tenant_id`.
+- Application database-role wiring. `SessionLocal` still connects as the current V1 role and never sets `app.current_tenant_id`. Phase 3 checks in `app/tenancy/auth.py` are application RBAC. They do not enable RLS and do not close M-16.
 - Composite tenant foreign keys and `FORCE RLS` on V1 `leads`, `messages`, and `webhook_logs`. Enabling that while `SessionLocal` does not set the GUC would fail the current app closed. That remains a release blocker. It is not an M-16 closure.
 - Staging execution. No `evidence/staging/STAGING_POSTGRES_RLS_PROOF`.
 
 M-16 therefore remains **`Target-only`** in `plans/V2_CONSOLIDATED_STATUS_MATRIX.md`.
+
+## 6. Application RBAC (not a schema revision)
+
+`app/tenancy/auth.py`, `app/api/portal_v2.py`, and `app/api/agency_v2.py` enforce tenant access in the request. This is not revision `0003` and it is not RLS.
+
+- `POST /api/v2/auth/login` issues a token with `v2: true` and `sub` equal to the user UUID. A v1 token presented to a v2 route is `401`. `POST /api/v1/auth/login` is unchanged.
+- `X-Active-Tenant` is not proof. It is rejected when it is the only tenant source, and it is `403` when it disagrees with the path, query, or body.
+- `users.role` is not the allow decision. Portal routes require an active `tenant_memberships` row. Agency routes require an active `agency_memberships` row, and an `agency_member` also needs `team_member_tenant_assignments`.
+- Lead reads go through `tenants.legacy_client_id` → `leads.client_id`. A lead owned by another legacy client is `403`, not an empty `200`.
+- Export download re-reads `actor_user_id`, `actor_role`, and `tenant_id`, then re-checks the live membership before returning bytes. The stored `actor_role` is not a grant.
+
+`staging_claim=false`. `render_used=false`. `live_database_used=false`. No staging proof was run.

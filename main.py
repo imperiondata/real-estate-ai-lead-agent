@@ -484,6 +484,12 @@ app.include_router(predictions_router)
 from app.api.calendar import router as calendar_router
 app.include_router(calendar_router)
 
+# Track A Phase 3: application RBAC only. SessionLocal is not switched to imperion_app.
+from app.api.portal_v2 import router as portal_v2_router
+from app.api.agency_v2 import router as agency_v2_router
+app.include_router(portal_v2_router)
+app.include_router(agency_v2_router)
+
 # TLS Enforcement (Redirect HTTP to HTTPS)
 if settings.IS_PRODUCTION or os.getenv("RENDER"):
     app.add_middleware(HTTPSRedirectMiddleware)

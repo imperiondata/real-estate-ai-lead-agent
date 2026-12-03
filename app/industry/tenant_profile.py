@@ -32,9 +32,13 @@ def resolve_binding(client_or_settings: Any) -> tuple[str, int]:
     """Return ``(key, version)`` from a client row or a settings dict."""
     if client_or_settings is None:
         return DEFAULT_KEY, DEFAULT_VERSION
-    settings = getattr(client_or_settings, "settings", None)
-    if settings is None:
+    if isinstance(client_or_settings, dict):
         settings = client_or_settings
+    else:
+        # A tenant row whose ``settings`` column is NULL has no binding.
+        settings = getattr(client_or_settings, "settings", None)
+    if settings is None:
+        return DEFAULT_KEY, DEFAULT_VERSION
     if not isinstance(settings, dict):
         raise ProfileGuardError("profile_binding_invalid", "settings is not an object")
 

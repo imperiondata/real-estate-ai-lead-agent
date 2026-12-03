@@ -38,12 +38,21 @@ export interface Lead {
   conversion_status: string
   followup_stage: string
   funnel_stage: string
+  funnel_stage_key?: string | null
   is_negotiating: boolean
+}
+
+export interface PipelineStage {
+  key: string
+  label: string
+  position: number
 }
 
 export interface LeadsResponse {
   status: string
   total_returned: number
+  profile?: { key: string; version: number }
+  stages?: PipelineStage[]
   leads: Lead[]
 }
 

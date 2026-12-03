@@ -1663,35 +1663,55 @@ def get_leads(
         
     leads = query.all()
 
+    from app.industry.pipeline_stages import stage_options
+    from app.industry.tenant_profile import resolve_active_profile
+
+    profile = resolve_active_profile(current_client)
+
     return {
         "status": "success",
         "total_returned": len(leads),
-        "leads": [serialize_lead(lead) for lead in leads]
+        "profile": {"key": profile["key"], "version": profile["version"]},
+        "stages": stage_options(profile),
+        "leads": [serialize_lead(lead, profile) for lead in leads]
     }
 
 
-def serialize_lead(lead) -> dict:
+def serialize_lead(lead, profile=None) -> dict:
     """
     P6.5: ORM row -> JSON-safe dict. Title-cases `lead_temperature` so the
     dashboard (which compares against 'Hot'/'Warm'/'Cold') matches the backend's
     lowercase storage ('hot'/'warm'/'cold').
+
+    M-07: adds `funnel_stage_key`, the tenant profile's canonical stage key for
+    the stored `funnel_stage`. A stage that belongs to another profile resolves
+    to None so the board can bucket it as "Other".
     """
+    from app.industry.pipeline_stages import default_profile, resolve_stage_key
+
     data = {c.name: getattr(lead, c.name) for c in lead.__table__.columns}
     temp = data.get("lead_temperature")
     if isinstance(temp, str) and temp:
         data["lead_temperature"] = temp[:1].upper() + temp[1:]
+    active = profile if profile is not None else default_profile()
+    data["funnel_stage_key"] = resolve_stage_key(active, data.get("funnel_stage"))
     return data
 
 class LeadStageUpdate(BaseModel):
     stage: str
 
-    # P2.4: validate against canonical enum — reject "Human Handoff", "Qualified", etc.
+    # P2.4: reject "Human Handoff", "Qualified", etc. M-07: also accept any
+    # stage published by an industry profile; the route then rejects a stage
+    # that does not belong to the caller's own profile.
     @field_validator("stage")
     @classmethod
     def stage_must_be_valid(cls, v):
         from agent import FUNNEL_STAGES
-        if v not in FUNNEL_STAGES:
-            raise ValueError(f"Invalid stage '{v}'. Allowed: {FUNNEL_STAGES}")
+        from app.industry.pipeline_stages import published_stage_values
+
+        allowed = set(FUNNEL_STAGES) | published_stage_values()
+        if v not in allowed:
+            raise ValueError(f"Invalid stage '{v}'. Allowed: {sorted(allowed)}")
         return v
 
 @app.patch("/api/v1/leads/{lead_id}/stage")
@@ -1708,10 +1728,20 @@ def update_lead_stage(
     if not lead:
         raise HTTPException(status_code=404, detail="Lead not found")
 
-    lead.funnel_stage = stage_update.stage
+    from agent import FUNNEL_STAGES
+    from app.industry.pipeline_stages import resolve_stage
+    from app.industry.tenant_profile import resolve_active_profile
+
+    profile = resolve_active_profile(current_client)
+    try:
+        resolved_stage = resolve_stage(profile, stage_update.stage, legacy=FUNNEL_STAGES)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+
+    lead.funnel_stage = resolved_stage
 
     # --- AUDIT TRAIL FOR FUNNEL STAGE CHANGES ---
-    safe_stage_name = stage_update.stage.replace(' ', '_').lower()
+    safe_stage_name = resolved_stage.replace(' ', '_').lower()
     db.add(models.EventLog(
         session_id=lead.session_id,
         client_id=current_client.id,

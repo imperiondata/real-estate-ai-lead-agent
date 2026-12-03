@@ -31,7 +31,7 @@ Global columns are not industry JSON. The engine owns `id`, `tenant_id`, `status
 
 **Storage decision, 29 October 2026 (option B).** The runtime profile is one document. `v2.industry_profiles` stores `key`, `version`, `status`, and `document` JSONB, with one immutable row per published `(key, version)`. `v2.tenant_configurations` stores the tenant binding and `overrides` JSONB. The earlier ER shape that kept `qualification_schema` and `base_ai_prompt` as two columns is superseded; Mayank's ER update is requested. No live DDL is performed in this phase.
 
-The JSON file in this repository is a meta-schema with `examples`. It is not itself a tenant's runtime profile. Implementation seeds `real_estate` version `1` and `education` version `1` from those examples and loads them through the same validator.
+The JSON file in this repository is a meta-schema with `examples`. It is not itself a tenant's runtime profile. `DbProfileStore` seeds `real_estate` version `1` and `healthcare` version `1` from validated documents and loads them through the same validator. `healthcare` version `1` is an engine fixture for the multi-industry demo; it is not a production-support claim. The `education` example stays in the JSON and is not seeded.
 
 ---
 
@@ -137,7 +137,7 @@ Slots are `{{field:<key>}}` and `{{tenant:<column>}}` only. An unknown slot fail
 
 The prompt is advisory. The booking gate is code. A prompt cannot waive `required_for_booking`, add a field, or change a threshold. The template must not contain a secret, a raw profile dump, or an instruction to skip validation. The renderer scans for those before returning the prompt.
 
-The real-estate and education examples are in the JSON.
+The real-estate, education, and healthcare examples are in the JSON. Only `real_estate` and `healthcare` are seeded; `education` remains a loader example. `booking_min_score` is a published field, not an overridable one: a tenant cannot lower the booking floor.
 
 ---
 

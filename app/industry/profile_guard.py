@@ -150,6 +150,25 @@ def assert_schema_lock(schema: dict) -> None:
         raise ProfileGuardError("schema_drift", "overrides.allowed enum drifted")
 
 
+def _iter_list_strings(node: Any, prefix: str = "") -> Iterable[str]:
+    """Yield string values that sit inside lists. Keys are walked separately."""
+    if isinstance(node, dict):
+        if prefix == "security_boundary" or prefix.startswith("security_boundary."):
+            return
+        for key, value in node.items():
+            path = f"{prefix}.{key}" if prefix else str(key)
+            if path == "overrides.allowed":
+                # assert_override_safe owns this list and raises the precise code.
+                continue
+            yield from _iter_list_strings(value, path)
+    elif isinstance(node, list):
+        for item in node:
+            if isinstance(item, str):
+                yield item
+            elif isinstance(item, (dict, list)):
+                yield from _iter_list_strings(item, prefix)
+
+
 def assert_publish_safe(document: dict) -> None:
     if not isinstance(document, dict):
         raise ProfileGuardError("boundary_missing", "profile is not an object")
@@ -172,6 +191,11 @@ def assert_publish_safe(document: dict) -> None:
         hit = path_hits_denylist(path)
         if hit:
             raise ProfileGuardError("forbidden_path", f"{path} hits {hit}")
+
+    for value in _iter_list_strings(document):
+        hit = path_hits_denylist(value)
+        if hit:
+            raise ProfileGuardError("forbidden_value", f"{value!r} hits {hit}")
 
     overrides = document.get("overrides")
     if not isinstance(overrides, dict):
@@ -255,3 +279,77 @@ def allowed_forbidden_intersection(document: dict) -> set[str]:
         if path_hits_denylist(str(path)):
             hits.add(str(path))
     return hits
+
+
+_FIELD_SLOT = re.compile(r"\{\{field:([a-z0-9_]+)\}\}")
+_TENANT_SLOT = re.compile(r"\{\{tenant:([a-z0-9_]+)\}\}")
+TENANT_SLOT_COLUMNS = frozenset({"name"})
+
+
+def validate_profile_document(document: dict) -> dict:
+    """Run the publish lock plus the structural checks the meta-schema cannot express.
+
+    No database. Used by the file loader script, the durable store (on write and
+    on load), and the booking gate. ``assert_publish_safe`` is the security
+    boundary; this function adds the stage, prompt, booking-key, and threshold
+    checks that JSON Schema leaves open.
+    """
+    if not isinstance(document, dict):
+        raise ProfileGuardError("profile_invalid", "document is not an object")
+    assert_publish_safe(document)
+
+    for required in (
+        "key",
+        "version",
+        "status",
+        "qualification_schema",
+        "scoring_rules",
+        "dashboard_config",
+        "pipeline_stages",
+        "base_ai_prompt",
+        "overrides",
+    ):
+        if required not in document:
+            raise ProfileGuardError("profile_invalid", f"missing {required}")
+
+    qualification = document["qualification_schema"]
+    properties = qualification.get("properties") or {}
+    for key in list(qualification.get("required_for_booking") or []):
+        if key not in properties:
+            raise ProfileGuardError("booking_key_missing", str(key))
+    if "name" in properties or "phone" in properties:
+        raise ProfileGuardError(
+            "booking_key_reserved", "name and phone are global, not profile fields"
+        )
+
+    stages = document["pipeline_stages"]
+    keys = [stage["key"] for stage in stages]
+    if not keys or len(set(keys)) != len(keys):
+        raise ProfileGuardError("stage_duplicate", "pipeline_stages")
+    positions = sorted(stage["position"] for stage in stages)
+    if positions != list(range(1, len(stages) + 1)):
+        raise ProfileGuardError("stage_positions", "pipeline_stages")
+    if set(document["dashboard_config"]["kanban"]) != set(keys):
+        raise ProfileGuardError("kanban_mismatch", "dashboard_config.kanban")
+
+    prompt = document["base_ai_prompt"]
+    unknown_fields = set(_FIELD_SLOT.findall(prompt)) - set(properties)
+    if unknown_fields:
+        raise ProfileGuardError("prompt_slot_missing", ",".join(sorted(unknown_fields)))
+    unknown_tenants = set(_TENANT_SLOT.findall(prompt)) - TENANT_SLOT_COLUMNS
+    if unknown_tenants:
+        raise ProfileGuardError("prompt_slot_missing", ",".join(sorted(unknown_tenants)))
+
+    temperature = document["scoring_rules"]["temperature"]
+    if temperature["hot_min_probability"] <= temperature["warm_min_probability"]:
+        raise ProfileGuardError("temperature_order", "hot must exceed warm")
+    for field, floor in (temperature.get("field_floors") or {}).items():
+        if isinstance(floor, bool) or not isinstance(floor, int) or not 0 <= floor <= 100:
+            raise ProfileGuardError("field_floor_invalid", str(field))
+
+    score = document.get("booking_min_score")
+    if score is not None:
+        if isinstance(score, bool) or not isinstance(score, int) or not 0 <= score <= 100:
+            raise ProfileGuardError("booking_min_score_invalid", str(score))
+
+    return document

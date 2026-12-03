@@ -1,3 +1,5 @@
+HISTORICAL EVIDENCE (Pre-Application Wiring Baseline — Superseded by APP_DUAL_WRITE_INTEGRATION.md)
+
 PROCESS_RESTART_DRILL_START
 engine=postgres host=127.0.0.1 database=v2_process_restart
 live_database_used=false
@@ -16,3 +18,8 @@ V2_SUCCESS_V1_FAILURE_RETRY duplicate=false v1_count=1 v2_count=1
 PARTIAL_COMMIT v1_committed=true v2_rolled_back=true failure_visible_to_new_process=true readback_pid=7628
 RETRY_PARTIAL duplicate=false v1_count=1 v2_count=1
 PROCESS_RESTART_DRILL_PASS
+NOTE (application wiring baseline; supersedes the call-path claim above)
+The application call path is `dual_write_lead_aggregate`, `dual_write_messages`, and `dual_write_webhook_log` in `app/migration/app_dual_write.py`, called from `main.py`, `agent.py`, and `app/agents/whatsapp_agent.py`.
+The `V2_DUAL_WRITE` default is false (`config.py:67`), so those calls return `skipped` / `dual_write_off` until an approved cutover.
+Authoritative call-path document: `plans/evidence/APP_DUAL_WRITE_INTEGRATION.md`.
+NOTE_END

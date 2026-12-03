@@ -120,7 +120,7 @@ class SalesAgent:
         All mutations are committed by the caller's session (`db`); CRM sync is
         fired as an AE action (fire-and-forget, DLQ-protected) when `sync_crm`.
         """
-        scores = score_lead(lead)
+        scores = score_lead(lead, db=db, client_id=client_id)
         for k, v in scores.items():
             setattr(lead, k, v)
 

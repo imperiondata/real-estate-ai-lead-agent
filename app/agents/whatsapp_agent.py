@@ -172,12 +172,22 @@ def _tenant_override(overrides: Optional[dict], path: str):
     return overrides.get(path.rsplit(".", 1)[-1])
 
 
-def score_lead(lead: Lead, tenant_overrides: Optional[dict] = None) -> dict:
+def score_lead(
+    lead: Lead,
+    tenant_overrides: Optional[dict] = None,
+    *,
+    db=None,
+    client_id: Optional[int] = None,
+) -> dict:
     """Compute lead scores and persist them on the lead row.
 
     Profile-driven (no LLM) so it is fast and deterministic. The published
     ``real_estate`` v1 profile is the source of truth for the engagement cap,
     probability blend, hot/warm cuts, and the full-qualify / visit floors.
+
+    Budget alignment reads the tenant catalog (``pricing_rules`` /
+    ``inventory_units``) through ``db``. With no session or no matching row the
+    status is ``unknown``; field presence alone never produces ``aligned``.
     """
     profile = load_profile("real_estate", 1)
     rules = profile["scoring_rules"]
@@ -234,10 +244,28 @@ def score_lead(lead: Lead, tenant_overrides: Optional[dict] = None) -> dict:
     else:
         urgency = "low"
 
-    if lead.budget and lead.property_type:
-        alignment = "aligned"
-    else:
-        alignment = "unknown"
+    alignment = "unknown"
+    if db is not None and lead.budget and lead.location and lead.property_type:
+        from app.intelligence.budget_alignment import evaluate_budget_alignment
+
+        owner = client_id if client_id is not None else getattr(lead, "client_id", None)
+        try:
+            result = evaluate_budget_alignment(
+                budget_text=lead.budget,
+                location=lead.location,
+                property_type=lead.property_type,
+                intent=getattr(lead, "intent", None) or "buy",
+                db=db,
+                client_id=owner,
+            )
+        except Exception as exc:  # never break scoring on a catalog error
+            logger.warning("budget alignment lookup failed: %s", exc)
+            result = {}
+        status = result.get("alignment_status", "unknown")
+        if status in ("excellent", "strong"):
+            alignment = "aligned"
+        elif status != "unknown":
+            alignment = "mismatch"
 
     return {
         "engagement_score": engagement,
@@ -336,7 +364,7 @@ class WhatsAppAgent:
                 if not lead:
                     return
 
-                scores = score_lead(lead)
+                scores = score_lead(lead, db=db, client_id=client_id)
                 for k, v in scores.items():
                     setattr(lead, k, v)
                 db.commit()

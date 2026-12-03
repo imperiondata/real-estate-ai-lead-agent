@@ -1,39 +1,33 @@
 # app/intelligence/budget_alignment.py
+"""Budget alignment from the tenant's own catalog.
 
-# ==========================================
-# PREMIUM LOCATIONS
-# ==========================================
+The engine ships no market data. A price comes from the authenticated client's
+``pricing_rules`` row (or an available ``inventory_units`` row when no rule
+matches). When the catalog has no matching row the status is ``unknown``. It is
+never inferred from field presence and never read from a bundled Pune table.
+"""
 
-PREMIUM_LOCATIONS = [
+from __future__ import annotations
 
-    "baner",
-    "kharadi",
-    "aundh",
-    "balewadi",
-    "koregaon park",
-    "viman nagar",
-    "kalyani nagar",
-    "magarpatta",
-    "bavdhan",
-    "wakad",
-    "hinjewadi",
-    "pashan",
-    "boat club road",
-    "model colony",
-    "shivaji nagar",
-    "hadapsar",
-    "nibm",
-    "undri",
-    "tathawade",
-    "punawale"
-]
+import logging
+import re
+from typing import Optional
+
+from sqlalchemy.exc import SQLAlchemyError
+
+logger = logging.getLogger(__name__)
+
+RUPEES_PER_LAKH = 100_000
+
+_BHK = re.compile(r"(\d+)\s*bhk", re.I)
+
 
 # ==========================================
 # PARSE USER BUDGET
 # ==========================================
 
 def parse_budget_to_lakhs(text):
-    text = text.lower()
+    text = (text or "").lower()
 
     # FIX: Added 'k' and 'thousand' to handle rental budgets
     match = re.search(r'(\d+(?:\.\d+)?)\s*(cr|crore|l|lac|lakh|k|thousand)', text)
@@ -51,85 +45,101 @@ def parse_budget_to_lakhs(text):
 
     return value
 
+
 # ==========================================
-# EXTRACT AVG LOCATION PRICE
+# TENANT CATALOG PRICE
 # ==========================================
 
-import re
+def _normalise_bhk(property_type: Optional[str]) -> Optional[str]:
+    if not property_type:
+        return None
+    match = _BHK.search(property_type)
+    if match:
+        return f"{int(match.group(1))}BHK"
+    return property_type.strip() or None
 
 
-def get_average_price(location, property_type, intent="buy"):
-    if not location or not property_type:
+def _location_terms(location: Optional[str]) -> list[str]:
+    """Match the full location first, then each comma-separated part."""
+    if not location:
+        return []
+    terms: list[str] = []
+    for candidate in [location.strip(), *location.split(",")]:
+        candidate = candidate.strip()
+        if candidate and candidate not in terms:
+            terms.append(candidate)
+    return terms
+
+
+def _matching_rows(db, model, client_id, terms, bhk, tenant_id, extra=None):
+    """Return rows for the most specific location term that has any."""
+    from sqlalchemy import or_
+
+    for term in sorted(terms, key=len, reverse=True):
+        query = db.query(model).filter(
+            model.client_id == client_id,
+            model.location.ilike(f"%{term}%"),
+        )
+        if bhk:
+            query = query.filter(model.bhk == bhk)
+        if tenant_id is not None and hasattr(model, "tenant_id"):
+            query = query.filter(
+                or_(model.tenant_id.is_(None), model.tenant_id == str(tenant_id))
+            )
+        if extra is not None:
+            query = query.filter(extra)
+        rows = query.all()
+        if rows:
+            return rows
+    return []
+
+
+def lookup_catalog_price(
+    db,
+    *,
+    client_id: Optional[int],
+    location: Optional[str],
+    property_type: Optional[str],
+    intent: str = "buy",
+    tenant_id: Optional[str] = None,
+) -> Optional[float]:
+    """Return the tenant's catalog price in lakhs, or ``None`` when absent.
+
+    ``intent`` is accepted for call-site stability. The catalog stores one
+    price per row today, so it does not change the lookup.
+    """
+    if db is None or client_id is None:
         return None
 
-    location = location.lower()
-    from app.data_manager import PUNE_LOCATIONS
-    location_data = PUNE_LOCATIONS.get(location)
-
-    if not location_data:
+    bhk = _normalise_bhk(property_type)
+    terms = _location_terms(location)
+    if not bhk or not terms:
         return None
 
-    # Fetch based on Rent or Buy intent
-    category = "rent" if intent and "rent" in intent.lower() else "buy"
-    market_data = location_data.get(category)
-    if not market_data:
+    try:
+        from models import InventoryUnit, PricingRule
+
+        rows = _matching_rows(db, PricingRule, client_id, terms, bhk, tenant_id)
+        prices = [row.list_price for row in rows if row.list_price]
+        if not prices:
+            rows = _matching_rows(
+                db,
+                InventoryUnit,
+                client_id,
+                terms,
+                bhk,
+                tenant_id,
+                extra=InventoryUnit.status == "available",
+            )
+            prices = [row.list_price for row in rows if row.list_price]
+    except SQLAlchemyError as exc:  # chat path must not crash on a catalog error
+        logger.warning("catalog price lookup failed: %s", exc)
         return None
 
-    # Try to find an exact match in the dictionary first (e.g., "2BHK" or "3BHK")
-    property_data = None
-    for key, val in market_data.items():
-        if key.upper() == property_type.upper().replace(" ", ""):
-            property_data = val
-            break
-
-    # --- FIX: Dynamic Fallback for 1BHK, 4BHK, 5BHK+, and Villas ---
-    if not property_data:
-        base_2bhk = market_data.get("2BHK") or market_data.get("2bhk")
-        if not base_2bhk:
-            return None
-
-        values = re.findall(r'(\d+(?:\.\d+)?)', base_2bhk)
-        if not values:
-            return None
-
-        base_price = sum([float(v) for v in values]) / len(values)
-        if "cr" in base_2bhk.lower():
-            base_price *= 100
-
-        pt_lower = property_type.lower()
-
-        # 1. Handle Villas / Penthouses (Assume ~3x the cost of a standard 2BHK)
-        if "villa" in pt_lower or "penthouse" in pt_lower or "row house" in pt_lower:
-            return base_price * 3.0
-
-        # 2. Handle any custom number of BHKs (1BHK, 4BHK, 5BHK, 10BHK...)
-        bhk_match = re.search(r'(\d+)\s*bhk', pt_lower)
-        if bhk_match:
-            rooms = int(bhk_match.group(1))
-            if rooms == 1:
-                return base_price * 0.65  # 1BHK is ~65% of a 2BHK
-            elif rooms == 4:
-                return base_price * 1.8  # 4BHK is ~1.8x of a 2BHK
-            elif rooms == 5:
-                return base_price * 2.4  # 5BHK is ~2.4x of a 2BHK
-            elif rooms >= 6:
-                return base_price * 3.5  # 6BHK+ mansions
-
+    if not prices:
         return None
-    # -------------------------------------------------------------------------------
+    return round((sum(prices) / len(prices)) / RUPEES_PER_LAKH, 2)
 
-    # Parse the exact property_data found in the dictionary
-    values = re.findall(r'(\d+(?:\.\d+)?)', property_data)
-    if not values:
-        return None
-
-    numbers = [float(v) for v in values]
-    avg = sum(numbers) / len(numbers)
-
-    if "cr" in property_data.lower():
-        avg *= 100
-
-    return avg
 
 # ==========================================
 # BUDGET ALIGNMENT SCORING
@@ -139,24 +149,27 @@ def evaluate_budget_alignment(
     budget_text,
     location,
     property_type,
-    intent="buy"  # <-- Added intent keyword argument here
+    intent="buy",  # <-- Added intent keyword argument here
+    *,
+    db=None,
+    client_id: Optional[int] = None,
+    tenant_id: Optional[str] = None,
 ):
+    user_budget = parse_budget_to_lakhs(budget_text or "")
 
-    user_budget = parse_budget_to_lakhs(
-        budget_text or ""
-    )
-
-    avg_price = get_average_price(
-        location,
-        property_type,
-        intent=intent  # <-- Pass intent forward here
+    avg_price = lookup_catalog_price(
+        db,
+        client_id=client_id,
+        location=location,
+        property_type=property_type,
+        intent=intent,
+        tenant_id=tenant_id,
     )
 
     if not user_budget or not avg_price:
-
         return {
             "alignment_score": 50,
-            "alignment_status": "unknown"
+            "alignment_status": "unknown",
         }
 
     ratio = user_budget / avg_price
@@ -193,52 +206,6 @@ def evaluate_budget_alignment(
 
         alignment_score = 12
         alignment_status = "very_low"
-
-    # ==========================================
-    # PREMIUM LOCATION BOOST
-    # ==========================================
-
-    if (
-        location
-        and location.lower() in PREMIUM_LOCATIONS
-    ):
-
-        if user_budget >= 150:
-
-            alignment_score += 20
-
-        elif user_budget < 70:
-
-            alignment_score -= 18
-
-    # ==========================================
-    # LUXURY PROPERTY BOOST
-    # ==========================================
-
-    if property_type:
-
-        property_type_lower = (
-            property_type.lower()
-        )
-
-        if any(
-
-            x in property_type_lower
-
-            for x in [
-                "villa",
-                "penthouse",
-                "luxury"
-            ]
-        ):
-
-            if user_budget >= 250:
-
-                alignment_score += 15
-
-            elif user_budget < 120:
-
-                alignment_score -= 20
 
     # ==========================================
     # NORMALIZATION

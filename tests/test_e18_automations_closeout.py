@@ -167,7 +167,7 @@ def test_lead_scoring_handler_publishes_lead_hot(monkeypatch):
         "engagement_score": 70,
         "urgency_level": "high",
     }
-    monkeypatch.setattr(h, "score_lead", lambda lead: scores)
+    monkeypatch.setattr(h, "score_lead", lambda lead, **_kw: scores)
 
     lead = SimpleNamespace(
         id=501,

@@ -1768,7 +1768,11 @@ def score_lead_endpoint(
     if not lead:
         raise HTTPException(status_code=404, detail="Lead not found")
     from app.agents.whatsapp_agent import score_lead
-    return {"status": "success", "lead_id": lead_id, "scores": score_lead(lead)}
+    return {
+        "status": "success",
+        "lead_id": lead_id,
+        "scores": score_lead(lead, db=db, client_id=current_client.id),
+    }
 
 
 @app.post("/api/v1/leads/{lead_id}/sales-ai")

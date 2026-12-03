@@ -68,7 +68,7 @@ async def lead_scoring_handler(envelope: dict) -> None:
         lead = db.query(Lead).filter(Lead.id == lead_id, Lead.client_id == client_id).first()
         if lead is None:
             return
-        scores = score_lead(lead)
+        scores = score_lead(lead, db=db, client_id=client_id)
         for k, v in scores.items():
             setattr(lead, k, v)
         db.commit()

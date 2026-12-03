@@ -323,6 +323,7 @@ class InventoryUnit(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     client_id = Column(Integer, ForeignKey("clients.id", ondelete="CASCADE"), nullable=False, index=True)
+    tenant_id = Column(String(36), nullable=True, index=True)
     project_name = Column(String, nullable=False)
     tower = Column(String, nullable=True)
     unit_code = Column(String, nullable=False)
@@ -343,6 +344,7 @@ class PricingRule(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     client_id = Column(Integer, ForeignKey("clients.id", ondelete="CASCADE"), nullable=False, index=True)
+    tenant_id = Column(String(36), nullable=True, index=True)
     location = Column(String, nullable=True)
     bhk = Column(String, nullable=True)
     min_budget = Column(Integer, nullable=True)

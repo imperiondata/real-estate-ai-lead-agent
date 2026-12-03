@@ -18,7 +18,9 @@ from app.agents.whatsapp_agent import (
     score_lead,
 )
 from config import settings
-from models import Lead, Message, Session
+from models import Lead, Message, PricingRule, Session
+
+CATALOG_LOCATION = "Pune, Wakad"
 
 
 def _make_lead(db, session_id="sess_wa_1", **kw):
@@ -39,6 +41,31 @@ def _clean_sid(db, sid):
     db.commit()
 
 
+def _seed_price(db, client_id, location, list_price):
+    db.query(PricingRule).filter(
+        PricingRule.client_id == client_id, PricingRule.location == location
+    ).delete()
+    db.add(
+        PricingRule(
+            client_id=client_id,
+            location=location,
+            bhk="2BHK",
+            min_budget=list_price,
+            max_budget=list_price,
+            list_price=list_price,
+        )
+    )
+    db.commit()
+
+
+def _clean_catalog(db, client_id):
+    db.query(PricingRule).filter(
+        PricingRule.client_id == client_id,
+        PricingRule.location.in_([CATALOG_LOCATION, "Pune, Kothrud"]),
+    ).delete()
+    db.commit()
+
+
 def test_score_lead_hot_qualified():
     with __import__("database").SessionLocal() as db:
         _clean_sid(db, "sess_score_hot")
@@ -46,13 +73,40 @@ def test_score_lead_hot_qualified():
                           budget="80L", location="Wakad", property_type="2BHK",
                           visit_date="2026-08-01", whatsapp_opt_in=True,
                           lead_temperature="hot")
-        s = score_lead(lead)
+        _seed_price(db, lead.client_id, CATALOG_LOCATION, 8_000_000)
+        s = score_lead(lead, db=db, client_id=lead.client_id)
         assert s["lead_temperature"] == "hot"
         assert s["urgency_level"] == "high"
         assert s["budget_alignment_status"] == "aligned"
         assert s["engagement_score"] >= 90
         assert s["conversion_probability"] >= 70
+        _clean_catalog(db, lead.client_id)
         _clean_sid(db, "sess_score_hot")
+
+
+def test_score_lead_empty_catalog_returns_unknown():
+    with __import__("database").SessionLocal() as db:
+        _clean_sid(db, "sess_score_nocat")
+        lead = _make_lead(db, "sess_score_nocat", name="C", phone="+919999999997",
+                          budget="80L", location="Kothrud", property_type="2BHK",
+                          whatsapp_opt_in=True, lead_temperature="hot")
+        _clean_catalog(db, lead.client_id)
+        s = score_lead(lead, db=db, client_id=lead.client_id)
+        assert s["budget_alignment_status"] == "unknown"
+        _clean_sid(db, "sess_score_nocat")
+
+
+def test_score_lead_catalog_mismatch_is_not_aligned():
+    with __import__("database").SessionLocal() as db:
+        _clean_sid(db, "sess_score_mismatch")
+        lead = _make_lead(db, "sess_score_mismatch", name="D", phone="+919999999996",
+                          budget="40L", location="Wakad", property_type="2BHK",
+                          whatsapp_opt_in=True, lead_temperature="warm")
+        _seed_price(db, lead.client_id, CATALOG_LOCATION, 8_000_000)
+        s = score_lead(lead, db=db, client_id=lead.client_id)
+        assert s["budget_alignment_status"] == "mismatch"
+        _clean_catalog(db, lead.client_id)
+        _clean_sid(db, "sess_score_mismatch")
 
 
 def test_score_lead_cold_incomplete():

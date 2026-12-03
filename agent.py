@@ -1487,8 +1487,11 @@ async def process_chat(session_id: str, user_message: str, db: DBSession, client
             from app.intelligence.budget_alignment import evaluate_budget_alignment
             recalculated = evaluate_budget_alignment(
                 budget_text=lead.budget,
-                location=lead.location.split(",")[0].strip(),
-                property_type=lead.property_type
+                location=lead.location,
+                property_type=lead.property_type,
+                intent=lead.intent or "buy",
+                db=db,
+                client_id=client_id,
             )
             lead.budget_alignment_status = recalculated.get("alignment_status", "unknown")
         except Exception as e:

@@ -112,7 +112,7 @@ def test_scoring_handler_publishes_hot_and_escalated(monkeypatch):
         "engagement_score": 70,
         "urgency_level": "high",
     }
-    monkeypatch.setattr(h, "score_lead", lambda lead: scores)
+    monkeypatch.setattr(h, "score_lead", lambda lead, **_kw: scores)
 
     lead = SimpleNamespace(
         id=601, client_id=1, session_id="sess_601", name="H", phone="+91",

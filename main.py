@@ -1664,14 +1664,19 @@ def get_leads(
     leads = query.all()
 
     from app.industry.pipeline_stages import stage_options
-    from app.industry.tenant_profile import resolve_active_profile
+    from app.industry.profile_guard import ProfileGuardError
+    from app.industry.tenant_profile import resolve_for_request
 
-    profile = resolve_active_profile(current_client)
+    try:
+        profile = resolve_for_request(db, current_client)
+    except ProfileGuardError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
 
     return {
         "status": "success",
         "total_returned": len(leads),
         "profile": {"key": profile["key"], "version": profile["version"]},
+        "card_fields": list(profile.get("dashboard_config", {}).get("card_fields") or []),
         "stages": stage_options(profile),
         "leads": [serialize_lead(lead, profile) for lead in leads]
     }
@@ -1730,9 +1735,13 @@ def update_lead_stage(
 
     from agent import FUNNEL_STAGES
     from app.industry.pipeline_stages import resolve_stage
-    from app.industry.tenant_profile import resolve_active_profile
+    from app.industry.profile_guard import ProfileGuardError
+    from app.industry.tenant_profile import resolve_for_request
 
-    profile = resolve_active_profile(current_client)
+    try:
+        profile = resolve_for_request(db, current_client)
+    except ProfileGuardError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
     try:
         resolved_stage = resolve_stage(profile, stage_update.stage, legacy=FUNNEL_STAGES)
     except ValueError as exc:

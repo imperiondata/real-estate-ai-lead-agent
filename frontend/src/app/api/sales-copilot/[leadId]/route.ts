@@ -22,6 +22,7 @@ type LeadRow = {
 
 type LeadsPayload = {
   profile?: { key?: string; version?: number }
+  card_fields?: string[]
   stages?: { key: string; label: string; position: number }[]
   leads?: LeadRow[]
 }
@@ -83,6 +84,7 @@ export async function GET(
 
     return NextResponse.json({
       profile: listing.profile ?? null,
+      card_fields: listing.card_fields ?? [],
       stages: listing.stages ?? [],
       lead,
       events: timeline.events ?? [],

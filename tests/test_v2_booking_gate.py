@@ -78,11 +78,19 @@ def test_is_fully_qualified_is_unchanged_for_real_estate():
     assert is_fully_qualified(lead) is False
 
 
-def test_visit_template_is_pure_without_a_profile():
-    request = build_visit_action(
-        tenant_id="Client_1", lead_id=1, visit_date="2026-08-01", lead_name="A"
-    )
-    assert request["action_type"] == "schedule_visit"
+def test_visit_template_requires_a_profile_and_score():
+    with pytest.raises(ProfileGuardError):
+        build_visit_action(
+            tenant_id="Client_1", lead_id=1, visit_date="2026-08-01", lead_name="A"
+        )
+    with pytest.raises(ProfileGuardError):
+        build_visit_action(
+            tenant_id="Client_1",
+            lead_id=1,
+            visit_date="2026-08-01",
+            lead_name="A",
+            profile=REAL_ESTATE,
+        )
 
     with pytest.raises(ProfileGuardError):
         build_visit_action(

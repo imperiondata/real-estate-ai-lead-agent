@@ -67,21 +67,35 @@ def resolve_stage_key(profile: dict, value: Any) -> Optional[str]:
 def resolve_stage(profile: dict, value: Any, *, legacy: Iterable[str] = ()) -> str:
     """Return the value to persist, or raise ``ValueError``.
 
-    A legacy label is accepted unchanged so existing rows and backend writes
-    keep their value. A profile key or label is stored as the profile key.
+    A legacy label is stored unchanged only when it maps to a key in *this*
+    profile. A real-estate label such as ``New`` is therefore rejected for
+    healthcare. A profile key or label is stored as the profile key.
     """
     if not isinstance(value, str) or not value.strip():
         raise ValueError("stage must be a non-empty string")
     candidate = value.strip()
-    if candidate in set(legacy):
-        return candidate
     key = resolve_stage_key(profile, candidate)
     if key is None:
         raise ValueError(
             f"Invalid stage '{candidate}' for industry profile "
             f"{profile.get('key')}/{profile.get('version')}"
         )
+    if candidate in set(legacy):
+        return candidate
     return key
+
+
+def booked_stage_to_store(profile: dict) -> Optional[str]:
+    """Real-estate visit label, or ``None`` when this profile has no such stage.
+
+    Healthcare books ``consult_booked`` / ``test_booked``. Those are not guessed
+    from a real-estate label. Callers leave ``funnel_stage`` unchanged when this
+    returns ``None``.
+    """
+    keys = {stage.get("key") for stage in profile.get("pipeline_stages") or []}
+    if "appointment_scheduled" in keys:
+        return "Appointment Scheduled"
+    return None
 
 
 @lru_cache(maxsize=1)

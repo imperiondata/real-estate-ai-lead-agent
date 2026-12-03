@@ -358,12 +358,18 @@ def test_hot_lead_template_builds_valid_action_request():
 def test_visit_booking_template():
     from app.automation_engine.templates.visit_booking import build_visit_action
 
+    from app.industry.profile_loader import load_profile
+
     req = build_visit_action(
         tenant_id="Client_1",
         lead_id=99,
         visit_date="2026-08-01T10:00",
         lead_name="Jane",
+        lead_phone="+919999999999",
         property_type="3BHK",
+        profile=load_profile("real_estate", 1),
+        score=82,
+        lead_fields={"location": "Wakad", "budget": "80L"},
     )
     assert req["action_type"] == "schedule_visit"
     assert req["parameters"]["visit_date"] == "2026-08-01T10:00"

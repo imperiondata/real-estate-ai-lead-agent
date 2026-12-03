@@ -57,6 +57,43 @@ def resolve_binding(client_or_settings: Any) -> tuple[str, int]:
     return key, version
 
 
+def postgres_store(db: Any) -> Optional[Any]:
+    """A seeded ``DbProfileStore`` when ``db`` is PostgreSQL, else ``None``.
+
+    SQLite and missing sessions keep the file loader. JSONB profile rows are
+    not created on a non-Postgres bind. There is no Alembic revision; the
+    table is created with ``checkfirst`` on the Postgres path only.
+    """
+    if db is None:
+        return None
+    get_bind = getattr(db, "get_bind", None)
+    if not callable(get_bind):
+        return None
+    try:
+        bind = get_bind()
+    except Exception:
+        return None
+    dialect = getattr(getattr(bind, "dialect", None), "name", "")
+    if dialect != "postgresql":
+        return None
+    from sqlalchemy.orm import sessionmaker
+
+    from app.industry.profile_store import DbProfileStore
+
+    store = DbProfileStore(sessionmaker(bind=bind))
+    store.ensure_seeded()
+    return store
+
+
+def resolve_for_request(db: Any, client_or_settings: Any = None) -> dict:
+    """Load the tenant profile from Postgres when that bind is available.
+
+    A Postgres session does not fall back to the JSON file. A missing row or
+    an unseeded key raises ``ProfileGuardError``.
+    """
+    return resolve_active_profile(client_or_settings, store=postgres_store(db))
+
+
 def resolve_active_profile(
     client_or_settings: Any = None,
     *,

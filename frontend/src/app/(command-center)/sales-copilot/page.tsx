@@ -32,6 +32,7 @@ type Stage = { key: string; label: string; position: number };
 
 type CopilotPayload = {
   profile?: { key?: string; version?: number } | null;
+  card_fields?: string[];
   stages?: Stage[];
   lead?: LeadSummary | null;
   events?: {
@@ -43,23 +44,17 @@ type CopilotPayload = {
   }[];
 };
 
-// Qualification keys the panel may show, in order. Only keys the active
-// profile's card_fields would carry are surfaced; a missing value is skipped.
-const QUALIFICATION_FIELDS: { key: keyof LeadSummary; label: string }[] = [
-  { key: 'location', label: 'Location' },
-  { key: 'budget', label: 'Budget' },
-  { key: 'property_type', label: 'Property type' },
-  { key: 'intent', label: 'Intent' },
-  { key: 'visit_date', label: 'Visit date' },
-  { key: 'phone', label: 'Phone' },
-];
+function fieldLabel(key: string): string {
+  return key.replace(/_/g, ' ');
+}
 
-function nextAction(lead: LeadSummary, stages: Stage[]): string {
-  const missing = QUALIFICATION_FIELDS.filter((field) => !lead[field.key]).map(
-    (field) => field.label,
-  );
+function nextAction(lead: LeadSummary, stages: Stage[], cardFields: string[]): string {
+  const missing = cardFields.filter((key) => {
+    const value = (lead as Record<string, unknown>)[key];
+    return value === null || value === undefined || value === '';
+  });
   if (missing.length) {
-    return `Ask for the missing qualification fields: ${missing.join(', ')}.`;
+    return `Ask for the missing qualification fields: ${missing.map(fieldLabel).join(', ')}.`;
   }
   const stage = stages.find(
     (item) => item.label.toLowerCase() === (lead.funnel_stage || '').toLowerCase(),
@@ -78,6 +73,7 @@ function SalesCopilotContent() {
   const [lead, setLead] = useState<LeadSummary | null>(null);
   const [stages, setStages] = useState<Stage[]>([]);
   const [profileKey, setProfileKey] = useState<string | null>(null);
+  const [cardFields, setCardFields] = useState<string[]>([]);
   const [failed, setFailed] = useState(false);
   const [filter, setFilter] = useState<string>('all');
 
@@ -94,12 +90,14 @@ function SalesCopilotContent() {
         if (!res.ok) {
           setFailed(true);
           setLead(null);
+          setCardFields([]);
           setEvents([]);
           return;
         }
         const data = (await res.json()) as CopilotPayload;
         setLead(data.lead ?? null);
         setStages(data.stages ?? []);
+        setCardFields(data.card_fields ?? []);
         setProfileKey(data.profile?.key ?? null);
         setEvents(
           (data.events ?? []).map((evt) => ({
@@ -115,6 +113,7 @@ function SalesCopilotContent() {
       } catch {
         setFailed(true);
         setLead(null);
+        setCardFields([]);
         setEvents([]);
       }
     };
@@ -156,7 +155,12 @@ function SalesCopilotContent() {
     .join('') || '—';
   const score = lead?.conversion_probability ?? null;
   const qualification = lead
-    ? QUALIFICATION_FIELDS.filter((field) => lead[field.key])
+    ? cardFields
+        .filter((key) => {
+          const value = (lead as Record<string, unknown>)[key];
+          return value !== null && value !== undefined && value !== '';
+        })
+        .map((key) => ({ key, label: fieldLabel(key), value: (lead as Record<string, unknown>)[key] }))
     : [];
 
   return (
@@ -200,7 +204,7 @@ function SalesCopilotContent() {
                 {qualification.map((field) => (
                   <div key={field.key} className="flex justify-between text-sm gap-3">
                     <dt className="text-gray-500">{field.label}</dt>
-                    <dd className="text-gray-200 text-right truncate">{String(lead[field.key])}</dd>
+                    <dd className="text-gray-200 text-right truncate">{String(field.value)}</dd>
                   </div>
                 ))}
                 {qualification.length === 0 && (
@@ -225,7 +229,7 @@ function SalesCopilotContent() {
                   {events.length
                     ? `${events.length} timeline event${events.length === 1 ? '' : 's'} recorded. `
                     : 'No timeline events recorded yet. '}
-                  {nextAction(lead, stages)}
+                  {nextAction(lead, stages, cardFields)}
                 </p>
               </div>
             ) : (

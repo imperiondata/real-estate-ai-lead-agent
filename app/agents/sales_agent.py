@@ -351,10 +351,15 @@ async def sales_bus_handler(envelope: dict) -> None:
         if lead is None:
             return
 
-        from app.industry.tenant_profile import resolve_active_profile
+        from app.industry.profile_guard import ProfileGuardError
+        from app.industry.tenant_profile import resolve_for_request
 
         client_row = db.query(Client).filter(Client.id == client_id).first()
-        profile = resolve_active_profile(client_row)
+        try:
+            profile = resolve_for_request(db, client_row)
+        except ProfileGuardError as exc:
+            logger.warning("sales profile load failed for client %s: %s", client_id, exc)
+            return
         recommendation = recommend_next_action(lead)
         await _nba_to_ae_action(lead, client_id, recommendation, profile)
     finally:

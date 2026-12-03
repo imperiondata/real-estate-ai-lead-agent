@@ -2,10 +2,6 @@
 
 import re
 
-from app.data_manager import (
-    PUNE_LOCATIONS
-)
-
 # ==========================================
 # HIGH INTENT PHRASES
 # ==========================================
@@ -60,7 +56,8 @@ BUDGET_PATTERNS = [
 
 def detect_behavior_signals(
     query,
-    memory
+    memory,
+    known_locations=None,
 ):
 
     query_lower = query.lower()
@@ -109,13 +106,13 @@ def detect_behavior_signals(
     # LOCATION SIGNAL
     # ==========================================
 
-    known_locations = [
-
-        location.lower()
-        for location in PUNE_LOCATIONS
+    catalog_locations = [
+        str(location).lower()
+        for location in (known_locations or [])
+        if location
     ]
 
-    for location in known_locations:
+    for location in catalog_locations:
 
         if location in query_lower:
 
@@ -280,10 +277,12 @@ def detect_behavior_signals(
 
 def extract_behavior_signals(
     query,
-    memory
+    memory,
+    known_locations=None,
 ):
 
     return detect_behavior_signals(
         query=query,
-        memory=memory
+        memory=memory,
+        known_locations=known_locations,
     )

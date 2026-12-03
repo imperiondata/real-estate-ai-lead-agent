@@ -11,6 +11,7 @@ import pytest
 
 from agent import FUNNEL_STAGES
 from app.industry.pipeline_stages import (
+    booked_stage_to_store,
     published_stage_values,
     resolve_stage,
     resolve_stage_key,
@@ -58,6 +59,14 @@ def test_a_foreign_profile_stage_is_rejected():
         resolve_stage(HEALTHCARE, "closed_won", legacy=FUNNEL_STAGES)
     with pytest.raises(ValueError):
         resolve_stage(REAL_ESTATE, "Human Handoff", legacy=FUNNEL_STAGES)
+    for label in ("New", "Appointment Scheduled", "Closed Won"):
+        with pytest.raises(ValueError):
+            resolve_stage(HEALTHCARE, label, legacy=FUNNEL_STAGES)
+
+
+def test_booked_stage_is_not_forced_onto_healthcare():
+    assert booked_stage_to_store(REAL_ESTATE) == "Appointment Scheduled"
+    assert booked_stage_to_store(HEALTHCARE) is None
 
 
 def test_read_side_key_never_leaks_across_profiles():

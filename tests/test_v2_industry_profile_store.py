@@ -16,7 +16,7 @@ import pytest
 
 psycopg2 = pytest.importorskip("psycopg2")
 
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
 
@@ -213,6 +213,59 @@ def test_healthcare_differs_from_real_estate_on_every_axis():
         != real_estate["scoring_rules"]["followup"]
     )
     assert healthcare["booking_min_score"] != real_estate["booking_min_score"]
+
+
+def test_request_path_reads_the_table_and_does_not_rewrite_it(store_env):
+    engine, store = store_env
+    store.ensure_seeded()
+    from app.industry.profile_store import IndustryProfile
+    from app.industry.tenant_profile import resolve_for_request
+
+    class _Session:
+        def __init__(self, bind):
+            self._bind = bind
+
+        def get_bind(self):
+            return self._bind
+
+    class _Client:
+        def __init__(self, settings):
+            self.settings = settings
+
+    session = _Session(engine)
+    loaded = resolve_for_request(
+        session, _Client({"industry_profile": {"key": "healthcare", "version": 1}})
+    )
+    assert loaded["key"] == "healthcare"
+    assert loaded["booking_min_score"] == 76
+
+    with sessionmaker(bind=engine)() as db:
+        row = db.execute(
+            select(IndustryProfile).where(IndustryProfile.industry_key == "healthcare")
+        ).scalar_one()
+        document = dict(row.document)
+        document["booking_min_score"] = 77
+        row.document = document
+        db.commit()
+
+    again = resolve_for_request(
+        session, _Client({"industry_profile": {"key": "healthcare", "version": 1}})
+    )
+    assert again["booking_min_score"] == 77
+
+    with pytest.raises(ProfileGuardError):
+        resolve_for_request(
+            session, _Client({"industry_profile": {"key": "hospitality", "version": 1}})
+        )
+
+    with sessionmaker(bind=engine)() as db:
+        row = db.execute(
+            select(IndustryProfile).where(IndustryProfile.industry_key == "healthcare")
+        ).scalar_one()
+        document = dict(row.document)
+        document["booking_min_score"] = 76
+        row.document = document
+        db.commit()
 
 
 def test_booking_min_score_is_not_overridable():

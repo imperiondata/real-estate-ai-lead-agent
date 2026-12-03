@@ -19,21 +19,25 @@ def build_visit_action(
     score: int | None = None,
     lead_fields: dict | None = None,
 ) -> dict:
-    """Build the AE request. ``profile`` opts into the booking gate.
+    """Build the AE request. The booking gate always runs.
 
-    Without a profile this stays the pure dict builder existing callers use.
-    With one, a missing required field or a score below the published floor
-    raises before anything is submitted.
+    ``profile`` and ``score`` are required. Omitting either raises before an
+    action dict exists, so a caller cannot skip the gate by forgetting them.
+    A missing required field or a score below the published floor also raises.
     """
-    if profile is not None:
-        from app.industry.profile_guard import assert_booking_allowed
+    from app.industry.profile_guard import ProfileGuardError, assert_booking_allowed
 
-        fields = dict(lead_fields or {})
-        fields.setdefault("visit_date", visit_date)
-        fields.setdefault("name", lead_name)
-        fields.setdefault("phone", lead_phone)
-        fields.setdefault("property_type", property_type)
-        assert_booking_allowed(profile, fields, score=score)
+    if profile is None or score is None:
+        raise ProfileGuardError(
+            "booking_profile_required",
+            "profile and score are required before a booking action is built",
+        )
+    fields = dict(lead_fields or {})
+    fields.setdefault("visit_date", visit_date)
+    fields.setdefault("name", lead_name)
+    fields.setdefault("phone", lead_phone)
+    fields.setdefault("property_type", property_type)
+    assert_booking_allowed(profile, fields, score=score)
 
     return {
         "action_type": "schedule_visit",

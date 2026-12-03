@@ -198,7 +198,25 @@ def test_inventory_fallback_and_tenant_scope(catalog):
         ) is None
 
 
+def test_behavior_location_uses_the_caller_catalog_only():
+    from app.intelligence.behavior_signals import detect_behavior_signals
+
+    bare = detect_behavior_signals("looking in wakad", {})
+    assert bare["location_fixed"] is False
+    hit = detect_behavior_signals("looking in wakad", {}, known_locations=["Wakad"])
+    assert hit["location_fixed"] is True
+    assert hit["detected_location"] == "Wakad"
+
+
 def test_module_has_no_bundled_market_data():
+    import app.intelligence.behavior_signals as behavior_signals
+    from pathlib import Path
+
     source = inspect.getsource(budget_alignment)
     assert "PUNE_LOCATIONS" not in source
     assert not hasattr(budget_alignment, "get_average_price")
+    behavior = inspect.getsource(behavior_signals)
+    assert "PUNE_LOCATIONS" not in behavior
+    data_manager = Path("app/data_manager.py").read_text(encoding="utf-8")
+    assert "PUNE_LOCATIONS" not in data_manager
+    assert "3cr" not in data_manager

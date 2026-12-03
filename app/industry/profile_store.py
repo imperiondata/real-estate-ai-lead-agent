@@ -71,6 +71,24 @@ class DbProfileStore:
     def create_schema(self, bind) -> None:
         IndustryProfile.__table__.create(bind=bind, checkfirst=True)
 
+    def ensure_seeded(self) -> list[tuple[str, int]]:
+        """Create the table and insert missing seed rows. Do not rewrite existing ones."""
+        with self._session_factory() as db:
+            bind = db.get_bind()
+            self.create_schema(bind)
+            present = {
+                (row.industry_key, row.version)
+                for row in db.execute(select(IndustryProfile)).scalars().all()
+            }
+        missing = [
+            document
+            for document in seed_documents()
+            if (document["key"], int(document["version"])) not in present
+        ]
+        if not missing:
+            return []
+        return self.seed(missing)
+
     def seed(self, documents: Optional[Iterable[dict]] = None) -> list[tuple[str, int]]:
         """Upsert the seeded documents. Refuses any key outside ``SEEDED_KEYS``."""
         docs = list(documents) if documents is not None else seed_documents()

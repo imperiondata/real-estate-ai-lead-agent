@@ -417,3 +417,5 @@ M-16 remains **`Target-only`**. These helpers reduce cross-tenant leakage in cac
 
 `app/tenancy/onboarding.py` is application code. It is not revision `0003`, not RLS, and not a database-role change. `onboarding_workflows.tenant_id` stays `NOT NULL`. `start_onboarding` creates the tenant in the same transaction; `tenant_provisioning` does not insert another one. M-16 remains **`Target-only`**.
 
+The proof scripts `scripts/prove_staging_postgres_rls.py` and `scripts/prove_staging_e2e_agency.py` exit `STAGING_NOT_EXECUTED` and no `evidence/staging/` pass file was written.
+

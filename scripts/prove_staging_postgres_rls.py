@@ -1,0 +1,73 @@
+#!/usr/bin/env python3
+"""Staging proof: Postgres RLS (external staging DB).
+
+Refuses unless **both** ``STAGING_DATABASE_URL`` is set **and** ``--confirm
+STAGING`` is passed. Refuses (exit 2, prints ``STAGING_NOT_EXECUTED``) when
+the URL equals ``LIVE_DATABASE_URL`` or ``DATABASE_URL``, when the host is
+loopback (``127.0.0.1`` / ``localhost`` / ``::1``), or when any argument or
+env value is a demo email. ``render.com`` / ``dpg-*`` hosts are **not**
+refused just for being on Render; refuse only when the URL matches the live
+URL. The shared check runs **before importing a database driver** and
+**before opening a socket**. No database driver is imported in this pass.
+
+``--self-test`` prints ``staging_claim=false render_used=false
+live_database_used=false``, connects to nothing, writes nothing, exits 0.
+That is **not** a pass. ``staging_claim=false render_used=false
+live_database_used=false``.
+
+Checks that will run later, and **only later** (not in this pass):
+
+* missing GUC returns no rows;
+* empty GUC returns no rows;
+* invalid UUID raises ``22P02``;
+* cross-tenant read is blocked;
+* ``RESET ALL`` drops the previous tenant;
+* ``get_agency_portfolio_metrics`` returns ``42501`` for an unauthorized caller.
+
+It does not run them in this pass. No ``evidence/staging/`` pass file is
+written. Not staging evidence. M-16 remains Target-only.
+"""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from scripts.staging_proof_common import (  # noqa: E402
+    CONFIRM_VALUE,
+    PROOF_LINE,
+    SELF_TEST_FLAG,
+    STAGING_NOT_EXECUTED,
+    StagingNotExecuted,
+    require_staging_confirmation,
+    self_test,
+)
+
+
+def main(argv=None) -> int:
+    args = list(sys.argv[1:] if argv is None else argv)
+
+    if SELF_TEST_FLAG in args:
+        return self_test()
+
+    # Shared refusal check: called before importing a database driver and
+    # before opening a socket.
+    try:
+        require_staging_confirmation(argv=args)
+    except StagingNotExecuted as exc:
+        print(str(exc))
+        print(STAGING_NOT_EXECUTED)
+        print(PROOF_LINE)
+        return 2
+
+    # Staging execution is not part of this pass. Nothing is connected or
+    # written; no evidence/staging/ pass file is written.
+    print(STAGING_NOT_EXECUTED)
+    print(PROOF_LINE)
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

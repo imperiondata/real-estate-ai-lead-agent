@@ -89,6 +89,16 @@ def require_staging_confirmation(argv=None, env=None) -> None:
     return None
 
 
+def reject_demo_email(argv=None, env=None) -> None:
+    """Raise ``StagingNotExecuted`` if any argument or env value is a demo email.
+
+    Usable before ``--self-test``: connects to nothing, writes nothing.
+    """
+    args = list(sys.argv[1:] if argv is None else argv)
+    environ = dict(os.environ if env is None else env)
+    _reject_demo_email(args, environ)
+
+
 def _confirm_staging_passed(args: list[str]) -> bool:
     for i, arg in enumerate(args):
         if arg == f"{CONFIRM_FLAG}={CONFIRM_VALUE}":

@@ -36,11 +36,11 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from scripts.staging_proof_common import (  # noqa: E402
-    CONFIRM_VALUE,
     PROOF_LINE,
     SELF_TEST_FLAG,
     STAGING_NOT_EXECUTED,
     StagingNotExecuted,
+    reject_demo_email,
     require_staging_confirmation,
     self_test,
 )
@@ -50,6 +50,14 @@ def main(argv=None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
 
     if SELF_TEST_FLAG in args:
+        # Reject demo email before the self-test return. Connects/writes nothing.
+        try:
+            reject_demo_email(argv=args)
+        except StagingNotExecuted as exc:
+            print(str(exc))
+            print(STAGING_NOT_EXECUTED)
+            print(PROOF_LINE)
+            return 2
         return self_test()
 
     # Shared refusal check: called before importing a database driver and

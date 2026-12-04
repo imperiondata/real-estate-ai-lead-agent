@@ -172,6 +172,24 @@ def test_render_host_not_refused_when_not_live_url() -> None:
         assert _snapshot() == before, _line(f"{script.name} no new file under evidence/staging/")
 
 
+def test_self_test_rejects_demo_email_before_returning() -> None:
+    before = _snapshot()
+    for script in SCRIPTS:
+        for email in DEMO_EMAILS:
+            # demo email as an argument alongside --self-test
+            result = _run(script, ["--self-test", "--user", email], _clean_env(STAGING_DATABASE_URL=None))
+            _assert_refused(result, before, f"{script.name} --self-test + demo email arg {email}")
+            # demo email as an env value alongside --self-test
+            result = _run(script, ["--self-test"], _clean_env(STAGING_DATABASE_URL=None, DEMO_EMAIL=email))
+            _assert_refused(result, before, f"{script.name} --self-test + demo email env {email}")
+        # bare --self-test still exits 0 and prints staging_claim=false
+        result = _run(script, ["--self-test"], _clean_env(STAGING_DATABASE_URL=None))
+        assert result.returncode == 0, _line(f"{script.name} bare --self-test exits 0")
+        assert "staging_claim=false" in (result.stdout or ""), _line(f"{script.name} bare --self-test prints staging_claim=false")
+        assert STAGING_NOT_EXECUTED not in (result.stdout or ""), _line(f"{script.name} bare --self-test not refused")
+        assert _snapshot() == before, _line(f"{script.name} --self-test writes nothing")
+
+
 def test_self_test_exits_0_prints_proof_not_a_pass() -> None:
     before = _snapshot()
     for script in SCRIPTS:

@@ -267,10 +267,20 @@ def _apply_step(
         return _industry_profile_assignment(db, workflow, industry_key=industry_key, industry_profile_version=industry_profile_version), "completed"
 
     if step == AUTOMATED_TESTING:
+        # tenant isolation: injected callable; missing -> fail closed.
+        tenant_isolation = _run_check(tenant_isolation_check)
+        # profile load: injected callable; when omitted, call his
+        # app.industry.profile_store.DbProfileStore for healthcare v1.
+        # A missing row is False. No FileProfileStore fallback. Not copied here.
+        profile_ok, profile = _profile_load(db, profile_load_check)
+        # booking gate: injected callable; when omitted, call his
+        # app.industry.profile_guard.assert_booking_allowed. An exception is a
+        # failure (_run_check-style). Not copied here.
+        booking_gate = _booking_gate(booking_gate_check, profile, db)
         result = {
-            "tenant_isolation": _run_check(tenant_isolation_check),
-            "profile_load": _run_check(profile_load_check),
-            "booking_gate": _run_check(booking_gate_check),
+            "tenant_isolation": tenant_isolation,
+            "profile_load": profile_ok,
+            "booking_gate": booking_gate,
         }
         status = "completed" if all(result.values()) else "failed"
         return result, status
@@ -395,6 +405,51 @@ def _run_check(check: Check | None) -> bool:
         return bool(check())
     except Exception:
         return False  # a check that errors is not a pass
+
+
+def _profile_load(db: Session, check: Check | None) -> tuple[bool, dict | None]:
+    """profile_load check.
+
+    Injected callable wins. When ``check`` is omitted, call his
+    ``app.industry.profile_store.DbProfileStore`` for **healthcare version 1**;
+    a missing/invalid row is ``False``. No ``FileProfileStore`` fallback.
+    """
+    if check is not None:
+        return _run_check(check), None
+    profile = _load_healthcare_profile(db)
+    return profile is not None, profile
+
+
+def _load_healthcare_profile(db: Session) -> dict | None:
+    try:
+        from sqlalchemy.orm import sessionmaker
+
+        from app.industry.profile_store import DbProfileStore
+
+        factory = sessionmaker(bind=db.get_bind())
+        return DbProfileStore(factory).load("healthcare", 1)
+    except Exception:
+        return None
+
+
+def _booking_gate(check: Check | None, profile: dict | None, db: Session) -> bool:
+    """booking_gate check.
+
+    Injected callable wins. When ``check`` is omitted, call his
+    ``app.industry.profile_guard.assert_booking_allowed``. An exception stays
+    a failure. Not copied into ``app.tenancy``.
+    """
+    if check is not None:
+        return _run_check(check)
+    try:
+        from app.industry.profile_guard import assert_booking_allowed
+
+        if profile is None:
+            profile = _load_healthcare_profile(db)
+        assert_booking_allowed(profile, {})  # no fields/score supplied -> not a pass
+        return True
+    except Exception:
+        return False
 
 
 def _next_state(step: str) -> str:

@@ -293,6 +293,54 @@ def test_skip_to_go_live_rejected(onboarding_db) -> None:
         db.close()
 
 
+def test_automated_testing_omits_callables_uses_db_store_and_booking_gate(onboarding_db, fernet_key, monkeypatch) -> None:
+    """Step 4: omit profile_load_check + booking_gate_check.
+
+    Throwaway DB after ``upgrade head``. No healthcare v1 row in
+    ``industry_profiles`` -> profile_load False. His ``DbProfileStore`` is used;
+    the file loader is NOT read. go_live stays blocked unless the log says all
+    three passed. No Track B copy; symbols imported from ``app.industry``.
+    """
+    called = {"file_loader": False}
+
+    def _forbidden(*args, **kwargs):  # pragma: no cover - must not be called
+        called["file_loader"] = True
+        raise AssertionError("file loader must not be read")
+
+    monkeypatch.setattr("app.industry.profile_loader.load_profile", _forbidden, raising=False)
+    monkeypatch.setattr("app.industry.profile_store.load_profile", _forbidden, raising=False)
+
+    db = onboarding_db()
+    try:
+        wf = _start(db, key="s4-start")
+        _walk_to(db, wf, "automated_testing", tag="s4", fernet_key=fernet_key)
+        assert wf.state == "automated_testing", _line("reached automated_testing")
+
+        result = advance(
+            wf,
+            "automated_testing",
+            "s4-omitted",
+            db=db,
+            tenant_isolation_check=lambda: True,
+            # profile_load_check omitted -> his DbProfileStore, healthcare v1
+            # booking_gate_check omitted -> his assert_booking_allowed
+        )
+        assert set(result.keys()) == {"tenant_isolation", "profile_load", "booking_gate"}, _line("only three booleans")
+        assert result["tenant_isolation"] is True, _line("tenant isolation check true")
+        assert result["profile_load"] is False, _line("missing healthcare row does not pass")
+        assert result["booking_gate"] is False, _line("booking gate not satisfied")
+        assert called["file_loader"] is False, _line("file loader not read")
+        assert wf.state == "automated_testing", _line("not advanced")
+        slog = db.query(OnboardingStepLog).filter(OnboardingStepLog.idempotency_key == "s4-omitted").one()
+        assert slog.status == "failed", _line("status failed")
+
+        # go_live stays blocked unless the log says all three passed.
+        with pytest.raises(OnboardingError):
+            advance(wf, "go_live", "s4-go-live", db=db)
+    finally:
+        db.close()
+
+
 def test_go_live_blocked_until_all_three_checks_pass(onboarding_db, fernet_key) -> None:
     db = onboarding_db()
     try:

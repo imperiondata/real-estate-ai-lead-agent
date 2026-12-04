@@ -32,6 +32,7 @@ import auth as v1_auth
 from app.api.agency_v2 import router as agency_v2_router
 from app.api.portal_v2 import EXPORT_MARKER, router as portal_v2_router
 from app.migration.dry_run import IsolationError, assert_isolated_dsn
+from app.tenancy.exports import export_object_key
 from app.tenancy.models import ExportJob, TenantMembership
 from database import get_db
 
@@ -444,6 +445,9 @@ def test_export_stores_membership_role_not_users_role(rbac) -> None:
         assert job.actor_role == "client_admin", _line("actor_role comes from tenant_memberships")
         assert job.actor_user_id == EXPORT_ACTOR, _line("actor_user_id is the token user")
         assert job.tenant_id == TENANT_A1, _line("export tenant_id is the authorized tenant")
+        assert job.object_key == export_object_key(TENANT_A1, job.id), _line(
+            "object_key is tenant-scoped"
+        )
     finally:
         db.close()
 

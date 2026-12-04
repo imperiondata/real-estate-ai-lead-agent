@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 import auth as v1_auth
 import models
+from app.tenancy.exports import export_object_key
 from app.tenancy.auth import (
     ACCESS_DENIED,
     LOGIN_FAILURE,
@@ -93,6 +94,8 @@ def create_portal_export(
         status="queued",
     )
     db.add(job)
+    db.flush()
+    job.object_key = export_object_key(job.tenant_id, job.id)
     db.commit()
     db.refresh(job)
     return {"job_id": str(job.id), "tenant_id": str(job.tenant_id), "status": job.status}

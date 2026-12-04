@@ -396,3 +396,17 @@ M-16 therefore remains **`Target-only`** in `plans/V2_CONSOLIDATED_STATUS_MATRIX
 - Export download re-reads `actor_user_id`, `actor_role`, and `tenant_id`, then re-checks the live membership before returning bytes. The stored `actor_role` is not a grant.
 
 `staging_claim=false`. `render_used=false`. `live_database_used=false`. No staging proof was run.
+
+### 6.1 Non-database isolation helpers (Phase 4)
+
+`app/tenancy/redis_keys.py`, `app/tenancy/webhooks.py`, and `app/tenancy/exports.py` are new helpers. They are not revision `0003`, not RLS, and not a database-role change.
+
+- `tenant_key(tenant_id, *parts)` prefixes every new cache key with `tenant:<uuid>:`. It raises `ValueError` when the tenant is missing, empty, or not a UUID. `tenant_scope_filter(tenant_id, **filters)` returns a filter dict and fails the same way.
+- Legacy Redis keys are **not** migrated. `session_lock:{scoped_session_id}` in `main.py` stays byte-for-byte unchanged, so existing locks and in-flight state survive the Phase 4 deploy.
+- `resolve_webhook_tenant(...)` resolves the tenant from `webhook_destinations.phone_number_id` first, then from an already-verified tenant id. A `tenant_id` inside the provider payload is ignored. With no source it raises `WebhookTenantError` and inserts nothing.
+- Webhook logs go through `app.utils.redaction`. Token, API-key, authorization, secret, and password fields are dropped before logging, never merely masked.
+- `export_object_key(tenant_id, job_id)` returns the logical key `exports/tenants/<uuid>/<job>.csv`. Both arguments must be UUIDs, which rejects traversal. Download still builds the bytes in memory after the Phase 3 ownership re-check.
+- `app/api/portal_v2.py` stores the returned `object_key` on the export job. This is a column write, not a new revision.
+
+M-16 remains **`Target-only`**. These helpers reduce cross-tenant leakage in cache keys, webhook attribution, and export paths; they do not enable row-level security.
+

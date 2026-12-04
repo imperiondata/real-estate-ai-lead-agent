@@ -105,13 +105,10 @@ class Tenant(TenantBase):
         nullable=True,
     )
     # Bridge to the existing integer V1 clients table. Nullable so a tenant can
-    # be provisioned before its legacy row exists.
-    legacy_client_id = Column(
-        Integer,
-        ForeignKey("clients.id", ondelete="SET NULL"),
-        nullable=True,
-        unique=True,
-    )
+    # be provisioned before its legacy row exists. The DB-level FK is owned by
+    # revision 0001. It is intentionally not declared here: ``clients`` lives on
+    # the V1 metadata, and a cross-base FK breaks ORM mapper configuration.
+    legacy_client_id = Column(Integer, nullable=True, unique=True)
     industry_key = Column(String, nullable=False)
     industry_profile_version = Column(Integer, nullable=False, server_default="1")
     status = Column(String, nullable=False, server_default="active")

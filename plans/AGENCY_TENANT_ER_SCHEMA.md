@@ -10,8 +10,8 @@ live_database_used=false. M-16 remains Target-only.
 ```
 
 **Branch:** `feat/v2-multi-industry-staging` (cut from `836079ac5e22bea8962a5bb51f353931132854ab`)
-**Migrations:** `alembic/versions/0001_agency_tenant.py`, `alembic/versions/0002_rls_portfolio.py`
-**Head:** `0002_rls_portfolio` (single head; chain length 2)
+**Migrations:** `alembic/versions/0001_agency_tenant.py`, `alembic/versions/0002_rls_portfolio.py`, `alembic/versions/0003_industry_profiles.py`
+**Head:** `0003_industry_profiles` (single head; chain length 3). `0003` is the industry-profile revision and is not RLS.
 **Scope:** schema plus local RLS. Not applied to Render. `SessionLocal` is unchanged and still does not set `app.current_tenant_id`.
 
 ## 1. Diagram
@@ -378,7 +378,7 @@ Direct `SELECT` on `agency_memberships` is revoked from `imperion_app`. `GRANT S
 
 ## 5. Not in these revisions
 
-- Track B `industry_profiles` and `tenant_id` on `pricing_rules` / `inventory_units`. Those are not revision `0002`. They wait for a later revision after PR #5. This document does not add them.
+- Track B `industry_profiles` and `tenant_id` on `pricing_rules` / `inventory_units`. Those are not revision `0002`. They are added by revision `0003_industry_profiles`. This document does not add them to the `0002` section.
 - Application database-role wiring. `SessionLocal` still connects as the current V1 role and never sets `app.current_tenant_id`. Phase 3 checks in `app/tenancy/auth.py` are application RBAC. They do not enable RLS and do not close M-16.
 - Composite tenant foreign keys and `FORCE RLS` on V1 `leads`, `messages`, and `webhook_logs`. Enabling that while `SessionLocal` does not set the GUC would fail the current app closed. That remains a release blocker. It is not an M-16 closure.
 - Staging execution. No `evidence/staging/STAGING_POSTGRES_RLS_PROOF`.

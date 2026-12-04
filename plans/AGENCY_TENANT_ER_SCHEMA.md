@@ -413,3 +413,7 @@ M-16 therefore remains **`Target-only`** in `plans/V2_CONSOLIDATED_STATUS_MATRIX
 
 M-16 remains **`Target-only`**. These helpers reduce cross-tenant leakage in cache keys, webhook attribution, and export paths; they do not enable row-level security.
 
+## 7. Onboarding state machine (not a schema revision)
+
+`app/tenancy/onboarding.py` is application code. It is not revision `0003`, not RLS, and not a database-role change. `onboarding_workflows.tenant_id` stays `NOT NULL`. `start_onboarding` creates the tenant in the same transaction; `tenant_provisioning` does not insert another one. M-16 remains **`Target-only`**.
+

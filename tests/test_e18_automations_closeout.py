@@ -167,7 +167,7 @@ def test_lead_scoring_handler_publishes_lead_hot(monkeypatch):
         "engagement_score": 70,
         "urgency_level": "high",
     }
-    monkeypatch.setattr(h, "score_lead", lambda lead: scores)
+    monkeypatch.setattr(h, "score_lead", lambda lead, **_kw: scores)
 
     lead = SimpleNamespace(
         id=501,
@@ -523,7 +523,17 @@ def test_calendar_confirm_calls_ae(monkeypatch):
 
     with SessionLocal() as db:
         db.add(Session(id=sid, client_id=cid, status="active"))
-        lead = Lead(session_id=sid, client_id=cid, name="Cal", phone="+91", location="Baner")
+        # M-09: the calendar confirm enforces the published booking gate.
+        lead = Lead(
+            session_id=sid,
+            client_id=cid,
+            name="Cal",
+            phone="+91",
+            location="Baner",
+            budget="80L",
+            property_type="2BHK",
+            conversion_probability=88,
+        )
         db.add(lead)
         db.commit()
         db.refresh(lead)

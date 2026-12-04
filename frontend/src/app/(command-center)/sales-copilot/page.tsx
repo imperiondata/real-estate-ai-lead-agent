@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useState, useEffect, Suspense } from 'react';
-// Removed mock timeline import; using real types below.
 type TimelineEvent = {
   id: string;
   type: string;
@@ -14,45 +13,111 @@ type TimelineEvent = {
 import { MessageCircle, DollarSign, Calendar, UserPlus, Cpu, AlertCircle, Search, Filter } from 'lucide-react';
 import { useSearchParams } from 'next/navigation';
 
+type LeadSummary = {
+  id: number;
+  name?: string | null;
+  phone?: string | null;
+  location?: string | null;
+  budget?: string | null;
+  property_type?: string | null;
+  intent?: string | null;
+  visit_date?: string | null;
+  lead_temperature?: string | null;
+  conversion_probability?: number | null;
+  funnel_stage?: string | null;
+  assigned_agent?: string | null;
+};
+
+type Stage = { key: string; label: string; position: number };
+
+type CopilotPayload = {
+  profile?: { key?: string; version?: number } | null;
+  card_fields?: string[];
+  stages?: Stage[];
+  lead?: LeadSummary | null;
+  events?: {
+    event_id?: string;
+    event_type?: string;
+    timestamp?: string;
+    source?: string;
+    payload?: { action_type?: string; agent_type?: string };
+  }[];
+};
+
+function fieldLabel(key: string): string {
+  return key.replace(/_/g, ' ');
+}
+
+function nextAction(lead: LeadSummary, stages: Stage[], cardFields: string[]): string {
+  const missing = cardFields.filter((key) => {
+    const value = (lead as Record<string, unknown>)[key];
+    return value === null || value === undefined || value === '';
+  });
+  if (missing.length) {
+    return `Ask for the missing qualification fields: ${missing.map(fieldLabel).join(', ')}.`;
+  }
+  const stage = stages.find(
+    (item) => item.label.toLowerCase() === (lead.funnel_stage || '').toLowerCase(),
+  );
+  const upcoming = stages.find((item) => item.position === (stage?.position ?? 0) + 1);
+  if (upcoming) {
+    return `Move this lead toward ${upcoming.label}.`;
+  }
+  return 'No further stage in the active profile. Keep the lead in its current stage.';
+}
+
 function SalesCopilotContent() {
   const searchParams = useSearchParams();
-  const leadId = searchParams.get('lead_id') || '1'; // Fallback to 1 if not provided
+  const leadId = searchParams.get('lead_id');
   const [events, setEvents] = useState<TimelineEvent[]>([]);
+  const [lead, setLead] = useState<LeadSummary | null>(null);
+  const [stages, setStages] = useState<Stage[]>([]);
+  const [profileKey, setProfileKey] = useState<string | null>(null);
+  const [cardFields, setCardFields] = useState<string[]>([]);
+  const [failed, setFailed] = useState(false);
   const [filter, setFilter] = useState<string>('all');
 
   useEffect(() => {
-    const fetchTimeline = async () => {
-      if (!leadId) return;
+    const load = async () => {
+      if (!leadId) {
+        setFailed(true);
+        return;
+      }
       try {
-        // SEC-04: API key must never appear in the URL (visible in proxy/access logs).
-        // Authentication is handled by the HttpOnly jwt cookie (set on login).
-        const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
-        const res = await fetch(`${apiUrl}/api/v1/events/leads/${leadId}/timeline`, {
-          credentials: 'include' // rely on HttpOnly JWT cookie for auth
-        });
-        if (res.ok) {
-          const data = await res.json();
-          const mappedEvents = data.events.map((evt: any) => ({
-            id: evt.event_id,
-            type: evt.event_type,
-            title: evt.event_type.replace(/_/g, ' ').toUpperCase(),
+        // Same-origin route handler. It forwards the jwt cookie server-side,
+        // so this page never calls the backend URL directly.
+        const res = await fetch(`/api/sales-copilot/${encodeURIComponent(leadId)}`);
+        if (!res.ok) {
+          setFailed(true);
+          setLead(null);
+          setCardFields([]);
+          setEvents([]);
+          return;
+        }
+        const data = (await res.json()) as CopilotPayload;
+        setLead(data.lead ?? null);
+        setStages(data.stages ?? []);
+        setCardFields(data.card_fields ?? []);
+        setProfileKey(data.profile?.key ?? null);
+        setEvents(
+          (data.events ?? []).map((evt) => ({
+            id: evt.event_id ?? '',
+            type: evt.event_type ?? '',
+            title: (evt.event_type ?? 'event').replace(/[._]/g, ' ').toUpperCase(),
             description: evt.payload?.action_type || evt.source || 'Timeline event recorded.',
             timestamp: evt.timestamp || new Date().toISOString(),
             actor: evt.payload?.agent_type || 'System',
-          }));
-          setEvents(mappedEvents);
-        } else if (res.status === 404) {
-          console.warn(`Lead ${leadId} timeline not found (404)`);
-          setEvents([]); // Clean 404 handling
-        } else {
-          console.error("Failed to fetch timeline", res.status);
-          setEvents([]);
-        }
-      } catch (err) {
-        console.error("Error fetching timeline:", err);
+          })),
+        );
+        setFailed(false);
+      } catch {
+        setFailed(true);
+        setLead(null);
+        setCardFields([]);
+        setEvents([]);
       }
     };
-    fetchTimeline();
+    load();
   }, [leadId]);
 
   const filteredEvents = events.filter(e => {
@@ -82,26 +147,72 @@ function SalesCopilotContent() {
     return 'bg-gray-800/50 border-gray-700';
   };
 
+  const initials = (lead?.name || '')
+    .split(' ')
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase())
+    .join('') || '—';
+  const score = lead?.conversion_probability ?? null;
+  const qualification = lead
+    ? cardFields
+        .filter((key) => {
+          const value = (lead as Record<string, unknown>)[key];
+          return value !== null && value !== undefined && value !== '';
+        })
+        .map((key) => ({ key, label: fieldLabel(key), value: (lead as Record<string, unknown>)[key] }))
+    : [];
+
   return (
     <div className="max-w-5xl mx-auto flex gap-6 h-[calc(100vh-8rem)]">
       
-      {/* Left Column: Context & Copilot (Mock) */}
+      {/* Left Column: Context & Copilot */}
       <div className="w-1/3 flex flex-col gap-6 hidden lg:flex">
         <div className="bg-[#13131a] border border-gray-800 rounded-2xl p-6 shadow-xl">
-          <div className="w-16 h-16 rounded-full bg-gradient-to-tr from-purple-500 to-indigo-500 flex items-center justify-center text-xl font-bold text-white mb-4">
-            JD
-          </div>
-          <h2 className="text-xl font-bold text-white">John Doe</h2>
-          <p className="text-sm text-gray-400 mb-4">Interested in: Tower B, Unit 205</p>
-          <div className="space-y-2">
-            <div className="flex justify-between text-sm">
-              <span className="text-gray-500">Intent Score</span>
-              <span className="text-red-400 font-bold">92 (Hot)</span>
+          {failed || !lead ? (
+            <div className="py-6 text-center">
+              <AlertCircle className="w-8 h-8 text-gray-500 mx-auto mb-3" />
+              <p className="text-sm text-gray-400">No lead loaded.</p>
+              <p className="text-xs text-gray-500 mt-1">
+                Open this page with a lead you are authorized to view.
+              </p>
             </div>
-            <div className="w-full bg-gray-800 rounded-full h-1.5">
-              <div className="bg-red-500 h-1.5 rounded-full" style={{ width: '92%' }}></div>
-            </div>
-          </div>
+          ) : (
+            <>
+              <div className="w-16 h-16 rounded-full bg-gradient-to-tr from-purple-500 to-indigo-500 flex items-center justify-center text-xl font-bold text-white mb-4">
+                {initials}
+              </div>
+              <h2 className="text-xl font-bold text-white">{lead.name || 'Unnamed lead'}</h2>
+              <p className="text-sm text-gray-400 mb-4">
+                {lead.funnel_stage || 'No stage'}{profileKey ? ` · ${profileKey}` : ''}
+              </p>
+              <div className="space-y-2 mb-4">
+                <div className="flex justify-between text-sm">
+                  <span className="text-gray-500">Conversion probability</span>
+                  <span className="text-gray-200 font-bold">
+                    {score === null ? '—' : `${score}${lead.lead_temperature ? ` (${lead.lead_temperature})` : ''}`}
+                  </span>
+                </div>
+                <div className="w-full bg-gray-800 rounded-full h-1.5">
+                  <div
+                    className="bg-indigo-500 h-1.5 rounded-full"
+                    style={{ width: `${Math.max(0, Math.min(100, score ?? 0))}%` }}
+                  ></div>
+                </div>
+              </div>
+              <dl className="space-y-1.5">
+                {qualification.map((field) => (
+                  <div key={field.key} className="flex justify-between text-sm gap-3">
+                    <dt className="text-gray-500">{field.label}</dt>
+                    <dd className="text-gray-200 text-right truncate">{String(field.value)}</dd>
+                  </div>
+                ))}
+                {qualification.length === 0 && (
+                  <p className="text-xs text-gray-500">No qualification fields captured yet.</p>
+                )}
+              </dl>
+            </>
+          )}
         </div>
 
         <div className="flex-1 bg-gradient-to-b from-[#1a1a2e] to-[#13131a] border border-indigo-900/30 rounded-2xl p-6 shadow-xl flex flex-col">
@@ -109,19 +220,22 @@ function SalesCopilotContent() {
             <Cpu className="w-5 h-5 text-indigo-400" />
             Sales Copilot
           </h3>
-          <p className="text-sm text-gray-400 mb-6">AI analysis of this lead's timeline.</p>
+          <p className="text-sm text-gray-400 mb-6">Derived from the active profile and this lead.</p>
           
           <div className="space-y-4 flex-1">
-            <div className="p-4 rounded-xl bg-indigo-950/30 border border-indigo-900/50">
-              <p className="text-sm text-indigo-200 leading-relaxed">
-                John has highly engaged with the floorplan sent via WhatsApp. A site visit is scheduled. **Next Action:** Ensure FinanceAgent sends the pre-approval payment link before the visit.
-              </p>
-            </div>
+            {lead && !failed ? (
+              <div className="p-4 rounded-xl bg-indigo-950/30 border border-indigo-900/50">
+                <p className="text-sm text-indigo-200 leading-relaxed">
+                  {events.length
+                    ? `${events.length} timeline event${events.length === 1 ? '' : 's'} recorded. `
+                    : 'No timeline events recorded yet. '}
+                  {nextAction(lead, stages, cardFields)}
+                </p>
+              </div>
+            ) : (
+              <p className="text-sm text-gray-500">Nothing to analyse until a lead loads.</p>
+            )}
           </div>
-          
-          <button className="w-full py-3 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium rounded-xl transition-colors shadow-lg shadow-indigo-900/20">
-            Generate Email Draft
-          </button>
         </div>
       </div>
 
@@ -160,6 +274,9 @@ function SalesCopilotContent() {
 
         {/* Vertical Feed */}
         <div className="flex-1 overflow-y-auto p-6">
+          {filteredEvents.length === 0 ? (
+            <p className="text-sm text-gray-500 text-center py-10">No events to show.</p>
+          ) : (
           <div className="relative space-y-6 before:absolute before:inset-0 before:ml-5 before:-translate-x-px md:before:mx-auto md:before:translate-x-0 before:h-full before:w-0.5 before:bg-gradient-to-b before:from-transparent before:via-gray-800 before:to-transparent">
             {filteredEvents.map((event) => (
               <div key={event.id} className="relative flex items-center justify-between md:justify-normal md:odd:flex-row-reverse group is-active">
@@ -189,6 +306,7 @@ function SalesCopilotContent() {
               </div>
             ))}
           </div>
+          )}
         </div>
 
       </div>

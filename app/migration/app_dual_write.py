@@ -311,6 +311,12 @@ _UPSERT_FNS = {
 }
 
 
+def upsert_shadow_row(bind, table: str, row: dict) -> None:
+    """Public seam for the reconciliation sweep. No flag check, no V1 write."""
+    with bind.begin() as conn:
+        _UPSERT_FNS[table](conn, row)
+
+
 def _record_failure(
     bind,
     *,

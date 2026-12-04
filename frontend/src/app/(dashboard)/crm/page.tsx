@@ -1,9 +1,10 @@
-import { fetchLeads, Lead } from '@/lib/api'
+import { fetchLeads } from '@/lib/api'
 import KanbanBoard from './KanbanBoard'
 
 export default async function CRMPage() {
   const data = await fetchLeads()
   const leads = data?.leads || []
+  const stages = data?.stages || []
 
   return (
     <div className="space-y-8 h-[calc(100vh-8rem)] flex flex-col">
@@ -12,7 +13,7 @@ export default async function CRMPage() {
         <p className="text-slate-500 dark:text-zinc-400 mt-1">Visualize your active real estate pipeline.</p>
       </div>
 
-      <KanbanBoard initialLeads={leads} />
+      <KanbanBoard initialLeads={leads} stages={stages} />
     </div>
   )
 }

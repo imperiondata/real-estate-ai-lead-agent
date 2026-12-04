@@ -24,7 +24,7 @@ from typing import Optional
 
 from config import settings
 from database import SessionLocal
-from models import Lead
+from models import Client, Lead
 
 from app.agents.whatsapp_agent import score_lead
 from app.automation_engine.engine import submit as ae_submit
@@ -120,7 +120,7 @@ class SalesAgent:
         All mutations are committed by the caller's session (`db`); CRM sync is
         fired as an AE action (fire-and-forget, DLQ-protected) when `sync_crm`.
         """
-        scores = score_lead(lead)
+        scores = score_lead(lead, db=db, client_id=client_id)
         for k, v in scores.items():
             setattr(lead, k, v)
 
@@ -198,8 +198,14 @@ def _debounce_key(client_id: int, lead_id: int) -> str:
     return f"sales_ai_lock:{client_id}:{lead_id}"
 
 
-async def _nba_to_ae_action(lead: Lead, client_id: int, recommendation: dict) -> None:
-    """Map a Sales NBA recommendation to an AE action request when applicable."""
+async def _nba_to_ae_action(
+    lead: Lead, client_id: int, recommendation: dict, profile: Optional[dict] = None
+) -> None:
+    """Map a Sales NBA recommendation to an AE action request when applicable.
+
+    ``profile`` is the tenant's active Industry Profile; a booking that misses a
+    required field or the published score floor is not submitted.
+    """
     action = recommendation.get("action")
     if action == "escalate_hot":
         reason = recommendation.get("rationale", "Hot lead — auto-escalated by Sales AI")
@@ -229,6 +235,18 @@ async def _nba_to_ae_action(lead: Lead, client_id: int, recommendation: dict) ->
             "source": "sales_agent",
         })
     elif action == "schedule_site_visit" and lead.visit_date:
+        from app.industry.pipeline_stages import default_profile
+        from app.industry.profile_guard import ProfileGuardError, assert_booking_allowed
+
+        try:
+            assert_booking_allowed(
+                profile or default_profile(), lead, score=lead.conversion_probability
+            )
+        except ProfileGuardError as exc:
+            logger.warning(
+                "booking gate blocked schedule_visit for lead %s: %s", lead.id, exc
+            )
+            return
         await ae_submit({
             "action_type": "schedule_visit",
             "tenant_id": f"Client_{client_id}",
@@ -333,8 +351,17 @@ async def sales_bus_handler(envelope: dict) -> None:
         if lead is None:
             return
 
+        from app.industry.profile_guard import ProfileGuardError
+        from app.industry.tenant_profile import resolve_for_request
+
+        client_row = db.query(Client).filter(Client.id == client_id).first()
+        try:
+            profile = resolve_for_request(db, client_row)
+        except ProfileGuardError as exc:
+            logger.warning("sales profile load failed for client %s: %s", client_id, exc)
+            return
         recommendation = recommend_next_action(lead)
-        await _nba_to_ae_action(lead, client_id, recommendation)
+        await _nba_to_ae_action(lead, client_id, recommendation, profile)
     finally:
         db.close()
 

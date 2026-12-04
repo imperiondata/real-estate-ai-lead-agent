@@ -29,6 +29,7 @@
       "items": { "$ref": "#/$defs/pipeline_stage" }
     },
     "base_ai_prompt": { "type": "string", "minLength": 1 },
+    "booking_min_score": { "type": "integer", "minimum": 0, "maximum": 100 },
     "overrides": { "$ref": "#/$defs/overrides" },
     "security_boundary": { "$ref": "#/$defs/security_boundary" }
   },
@@ -65,7 +66,8 @@
         "budget_alignment": { "type": "object" },
         "manual_review": { "type": "object" },
         "inactivity": { "type": "object" },
-        "behavior": { "type": "object" }
+        "behavior": { "type": "object" },
+        "followup": { "type": "object" }
       }
     },
     "dashboard_config": {
@@ -161,6 +163,7 @@
       "key": "real_estate",
       "version": 1,
       "status": "published",
+      "booking_min_score": 82,
       "security_boundary": {
         "locked": true,
         "forbidden": [
@@ -228,11 +231,17 @@
         "budget_alignment": {
           "run_when_all": ["budget", "location", "property_type"],
           "data_source": "tenant_pricing",
+          "pricing_mode": "unit_price",
           "no_data_status": "unknown"
         },
         "manual_review": { "when_confidence_below": 75 },
         "inactivity": { "owner": "engine" },
-        "behavior": { "owner": "engine" }
+        "behavior": { "owner": "engine" },
+        "followup": {
+          "day_gaps": [1, 3, 7],
+          "max_attempts": 3,
+          "quiet_hours": "21:00-08:00"
+        }
       },
       "dashboard_config": {
         "kanban": ["new", "contacted", "appointment_scheduled", "closed_won", "lost"],
@@ -347,6 +356,112 @@
         "allowed": ["scoring_rules.temperature.hot_min_probability", "dashboard_config.card_fields"],
         "ranges": {
           "scoring_rules.temperature.hot_min_probability": { "min": 65, "max": 85 }
+        }
+      }
+    },
+    {
+      "key": "healthcare",
+      "version": 1,
+      "status": "published",
+      "booking_min_score": 76,
+      "security_boundary": {
+        "locked": true,
+        "forbidden": [
+          "admin_key",
+          "agency_id",
+          "api_key",
+          "api_key_hash",
+          "bypass",
+          "claim_check",
+          "client_id",
+          "current_tenant_id",
+          "database_url",
+          "dlq",
+          "hashed_password",
+          "jwt",
+          "membership",
+          "rls",
+          "tenant_id",
+          "test_mode",
+          "twilio_auth_token",
+          "twilio_secret",
+          "webhook_signature"
+        ]
+      },
+      "qualification_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$id": "industry-profile/healthcare/1/qualification_schema",
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "test_type": { "type": "string", "minLength": 1 },
+          "center": { "type": "string", "minLength": 1 },
+          "preferred_date": { "type": "string", "minLength": 1, "format": "date" },
+          "package": { "type": "string", "minLength": 1 },
+          "referral": { "type": "string", "minLength": 1 }
+        },
+        "required": [],
+        "required_for_booking": ["test_type", "center", "preferred_date"]
+      },
+      "scoring_rules": {
+        "engagement": {
+          "fields": ["name", "phone", "test_type", "center", "preferred_date"],
+          "points_per_field": 18,
+          "opt_in_points": 10,
+          "cap": 100
+        },
+        "probability": {
+          "formula": "weighted_blend",
+          "engagement_weight": 0.45,
+          "temperature_weight": 0.55,
+          "temperature_weights": { "hot": 65, "warm": 38, "cold": 12 },
+          "cap": 96
+        },
+        "temperature": {
+          "hot_min_probability": 78,
+          "warm_min_probability": 40,
+          "full_qualify_floor": 85,
+          "field_floors": { "preferred_date": 76 }
+        },
+        "urgency": {
+          "high_when": ["preferred_date"],
+          "medium_when_all": ["test_type", "center"],
+          "else": "low"
+        },
+        "budget_alignment": {
+          "run_when_all": ["test_type", "center"],
+          "data_source": "tenant_catalog",
+          "pricing_mode": "package_price",
+          "no_data_status": "unknown"
+        },
+        "manual_review": { "when_confidence_below": 72 },
+        "inactivity": { "owner": "engine" },
+        "behavior": { "owner": "engine" },
+        "followup": {
+          "day_gaps": [2, 5, 10],
+          "max_attempts": 2,
+          "quiet_hours": "20:00-09:00"
+        }
+      },
+      "dashboard_config": {
+        "kanban": ["intake", "screened", "consult_booked", "test_booked", "closed", "dropped"],
+        "card_fields": ["name", "phone", "test_type", "center", "preferred_date", "lead_temperature"],
+        "badges": ["lead_temperature", "requires_manual_review"],
+        "filters": ["lead_temperature", "test_type", "center", "funnel_stage"]
+      },
+      "pipeline_stages": [
+        { "key": "intake", "label": "Intake", "position": 1 },
+        { "key": "screened", "label": "Screened", "position": 2 },
+        { "key": "consult_booked", "label": "Consultation Booked", "position": 3 },
+        { "key": "test_booked", "label": "Test Booked", "position": 4 },
+        { "key": "closed", "label": "Closed", "position": 5 },
+        { "key": "dropped", "label": "Dropped", "position": 6 }
+      ],
+      "base_ai_prompt": "You are qualifying a healthcare enquiry for {{tenant:name}}. Test requested is {{field:test_type}}. Preferred center is {{field:center}}. Do not invent fields. Do not confirm an appointment unless the booking gate has passed. This is a demo fixture, not a clinical protocol.",
+      "overrides": {
+        "allowed": ["scoring_rules.temperature.hot_min_probability", "dashboard_config.card_fields"],
+        "ranges": {
+          "scoring_rules.temperature.hot_min_probability": { "min": 70, "max": 85 }
         }
       }
     }

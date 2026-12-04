@@ -285,8 +285,9 @@ def test_kanban_board_claim_button_expanded():
     with open("frontend/src/app/(dashboard)/crm/KanbanBoard.tsx", "r", encoding="utf-8") as f:
         content = f.read()
     
-    # Verify the expanded condition
-    assert 'col.name === "New" || lead.is_negotiating' in content, (
+    # Verify the expanded condition (the board's first column is profile-driven,
+    # so the claim button keys off position 1 rather than the real-estate label).
+    assert "col.position === 1 || lead.is_negotiating" in content, (
         "Claim button condition should include lead.is_negotiating"
     )
 

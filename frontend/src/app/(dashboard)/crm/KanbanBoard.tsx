@@ -2,12 +2,26 @@
 
 import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
-import { Lead } from '@/lib/api'
+import { Lead, PipelineStage } from '@/lib/api'
 import { updateLeadStageAction, acknowledgeLeadAlert } from './actions'
 
-const STAGES = ["New", "Contacted", "Appointment Scheduled", "Closed Won", "Lost"]
+const OTHER = '__other__'
 
-export default function KanbanBoard({ initialLeads }: { initialLeads: Lead[] }) {
+function stageKeyFor(stages: PipelineStage[], lead: Lead): string | null {
+  if (lead.funnel_stage_key) return lead.funnel_stage_key
+  const byLabel = stages.find(
+    s => s.label.toLowerCase() === (lead.funnel_stage || '').toLowerCase()
+  )
+  return byLabel ? byLabel.key : null
+}
+
+export default function KanbanBoard({
+  initialLeads,
+  stages,
+}: {
+  initialLeads: Lead[]
+  stages: PipelineStage[]
+}) {
   const [leads, setLeads] = useState<Lead[]>(initialLeads)
   const [toast, setToast] = useState<{message: string, type: 'success'|'error'} | null>(null)
   const [claimedLeadIds, setClaimedLeadIds] = useState<Set<number>>(new Set())
@@ -20,14 +34,19 @@ export default function KanbanBoard({ initialLeads }: { initialLeads: Lead[] }) 
     }
   }, [toast])
 
-  // Group leads strictly by their current funnel stage
-  const columns = STAGES.map(stage => ({
-    name: stage,
-    items: leads.filter((l: Lead) => l.funnel_stage === stage)
+  // Group leads by the tenant profile's canonical stage key. A lead whose
+  // stored stage belongs to another profile falls into "Other" (not draggable).
+  const columns = stages.map(stage => ({
+    key: stage.key,
+    label: stage.label,
+    position: stage.position,
+    items: leads.filter((l: Lead) => stageKeyFor(stages, l) === stage.key),
   }))
   columns.push({
-    name: "Other",
-    items: leads.filter((l: Lead) => !STAGES.includes(l.funnel_stage))
+    key: OTHER,
+    label: "Other",
+    position: Number.MAX_SAFE_INTEGER,
+    items: leads.filter((l: Lead) => stageKeyFor(stages, l) === null),
   })
 
   const handleDragStart = (e: React.DragEvent, leadId: number) => {
@@ -39,30 +58,32 @@ export default function KanbanBoard({ initialLeads }: { initialLeads: Lead[] }) 
     e.preventDefault()
   }
 
-  const handleDrop = async (e: React.DragEvent, targetStage: string) => {
+  const handleDrop = async (e: React.DragEvent, targetStage: PipelineStage) => {
     e.preventDefault()
     const leadIdStr = e.dataTransfer.getData('text/plain')
     if (!leadIdStr) return
     const leadId = parseInt(leadIdStr)
 
     const leadToMove = leads.find(l => l.id === leadId)
-    if (!leadToMove || leadToMove.funnel_stage === targetStage) return
+    if (!leadToMove || stageKeyFor(stages, leadToMove) === targetStage.key) return
 
-    // Optimistically update UI
+    // Optimistically update UI with the canonical key the API expects.
     setLeads(prev => prev.map(lead => 
-      lead.id === leadId ? { ...lead, funnel_stage: targetStage } : lead
+      lead.id === leadId ? { ...lead, funnel_stage: targetStage.key, funnel_stage_key: targetStage.key } : lead
     ))
 
     try {
-      await updateLeadStageAction(leadId, targetStage)
-      setToast({ message: `Successfully moved to ${targetStage}`, type: 'success' })
+      await updateLeadStageAction(leadId, targetStage.key)
+      setToast({ message: `Successfully moved to ${targetStage.label}`, type: 'success' })
       router.refresh()
     } catch (error) {
       console.error('Failed to update lead stage:', error)
       setToast({ message: 'Failed to update stage. Please try again.', type: 'error' })
       // Revert only the failed lead, not all changes
       setLeads(prev => prev.map(l =>
-        l.id === leadId ? { ...l, funnel_stage: leadToMove.funnel_stage } : l
+        l.id === leadId
+          ? { ...l, funnel_stage: leadToMove.funnel_stage, funnel_stage_key: leadToMove.funnel_stage_key }
+          : l
       ))
     }
   }
@@ -104,9 +125,9 @@ export default function KanbanBoard({ initialLeads }: { initialLeads: Lead[] }) 
 
       <div className="flex-1 flex gap-6 overflow-x-auto pb-4 snap-x snap-mandatory scroll-smooth touch-pan-x">
         {columns.map(col => (
-          <div key={col.name} className="flex-shrink-0 w-[320px] sm:w-[350px] flex flex-col snap-center">
+          <div key={col.key} className="flex-shrink-0 w-[320px] sm:w-[350px] flex flex-col snap-center">
             <div className="flex items-center justify-between mb-4 px-1">
-              <h3 className="text-sm font-medium text-slate-700 dark:text-zinc-300">{col.name}</h3>
+              <h3 className="text-sm font-medium text-slate-700 dark:text-zinc-300">{col.label}</h3>
               <span className="text-xs font-medium text-slate-500 dark:text-zinc-500 bg-slate-100 dark:bg-zinc-900/80 px-2.5 py-1 rounded-full border border-slate-200 dark:border-zinc-800">
                 {col.items.length}
               </span>
@@ -115,7 +136,10 @@ export default function KanbanBoard({ initialLeads }: { initialLeads: Lead[] }) 
             <div 
               className="flex-1 bg-slate-50/50 dark:bg-zinc-900/30 rounded-3xl p-3 border border-slate-200 dark:border-zinc-800/40 flex flex-col gap-3 min-h-[500px]"
               onDragOver={handleDragOver}
-              onDrop={(e) => handleDrop(e, col.name)}
+              onDrop={(e) => {
+                if (col.key === OTHER) return
+                handleDrop(e, col)
+              }}
             >
               {col.items.map((lead: Lead) => {
                 const isClaimed = claimedLeadIds.has(lead.id) || lead.conversion_status === 'claimed'
@@ -165,7 +189,7 @@ export default function KanbanBoard({ initialLeads }: { initialLeads: Lead[] }) 
                       </span>
                     </div>
                     
-                    {(col.name === "New" || lead.is_negotiating) && !isClaimed && (
+                    {(col.position === 1 || lead.is_negotiating) && !isClaimed && (
                       <button 
                         onClick={(e) => handleClaimLead(e, lead.id)}
                         className="mt-3 w-full py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-600 dark:bg-rose-500/10 dark:hover:bg-rose-500/20 dark:text-rose-400 text-xs font-bold rounded-lg transition-colors border border-rose-200 dark:border-rose-500/30"
@@ -173,7 +197,7 @@ export default function KanbanBoard({ initialLeads }: { initialLeads: Lead[] }) 
                         🚨 Claim Lead
                       </button>
                     )}
-                    {(col.name === "New" || lead.is_negotiating) && isClaimed && (
+                    {(col.position === 1 || lead.is_negotiating) && isClaimed && (
                       <div className="mt-3 w-full py-1.5 bg-emerald-50 dark:bg-emerald-900/20 text-emerald-600 dark:text-emerald-400 text-xs font-bold rounded-lg text-center border border-emerald-200 dark:border-emerald-800/50">
                         ✓ Claimed
                       </div>

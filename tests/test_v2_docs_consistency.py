@@ -42,7 +42,7 @@ def test_meta_schema_and_examples_parse():
         "overrides",
         "security_boundary",
     }
-    assert set(_examples()) == {"real_estate", "education"}
+    assert set(_examples()) == {"real_estate", "education", "healthcare"}
 
 
 def test_partial_leads_are_valid_but_booking_keys_are_separate():

@@ -122,9 +122,21 @@ async def confirm_slot(
     if lead is None:
         raise HTTPException(status_code=404, detail="Lead not found")
 
+    from app.industry.pipeline_stages import booked_stage_to_store
+    from app.industry.profile_guard import ProfileGuardError, assert_booking_allowed
+    from app.industry.tenant_profile import resolve_for_request
+
     lead.visit_date = body.visit_date
-    if lead.funnel_stage not in ("Appointment Scheduled", "Closed Won", "Lost"):
-        lead.funnel_stage = "Appointment Scheduled"
+    profile = resolve_for_request(db, current_client)
+    try:
+        assert_booking_allowed(profile, lead, score=lead.conversion_probability)
+    except ProfileGuardError as exc:
+        db.rollback()
+        raise HTTPException(status_code=422, detail=str(exc))
+
+    booked = booked_stage_to_store(profile)
+    if booked and lead.funnel_stage not in (booked, "Closed Won", "Lost"):
+        lead.funnel_stage = booked
     db.commit()
     db.refresh(lead)
 
@@ -138,6 +150,16 @@ async def confirm_slot(
         lead_name=lead.name or "",
         lead_phone=lead.phone or "",
         property_type=lead.property_type or "",
+        profile=profile,
+        score=lead.conversion_probability,
+        lead_fields={
+            "name": lead.name,
+            "phone": lead.phone,
+            "location": lead.location,
+            "budget": lead.budget,
+            "property_type": lead.property_type,
+            "visit_date": lead.visit_date,
+        },
     )
     # Ensure EE payload has demographics for site_visit.scheduled merge
     action["parameters"] = {

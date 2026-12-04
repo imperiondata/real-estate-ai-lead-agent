@@ -10,6 +10,7 @@ staging evidence and it does not run as ``imperion_app``:
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import uuid
@@ -27,7 +28,7 @@ from app.migration.dry_run import IsolationError, assert_isolated_dsn
 from app.tenancy.exports import export_object_key
 from app.tenancy.models import Tenant, TenantWebhookEvent, WebhookDestination
 from app.tenancy.redis_keys import tenant_key, tenant_scope_filter
-from app.tenancy.webhooks import WebhookTenantError, resolve_webhook_tenant
+from app.tenancy.webhooks import WebhookTenantError, resolve_webhook_tenant, webhook_public_view
 
 ADMIN_DSN = os.getenv(
     "TEST_ADMIN_DSN",
@@ -236,7 +237,7 @@ def test_webhook_log_redacts_token_api_key_and_full_phone(isolation_db) -> None:
     module_logger.disabled = False
     db = isolation_db()
     try:
-        resolve_webhook_tenant(
+        event = resolve_webhook_tenant(
             db,
             phone_number_id="PN-A",
             payload={
@@ -253,6 +254,18 @@ def test_webhook_log_redacts_token_api_key_and_full_phone(isolation_db) -> None:
         assert API_KEY not in text, _line("log line has no raw API key")
         assert PHONE not in text, _line("log line has no full phone")
         assert "3210" in text, _line("log keeps a masked phone suffix")
+
+        dumped = json.dumps(webhook_public_view(event))
+        assert str(TENANT_A) in dumped, _line("public view carries tenant_id")
+        assert TOKEN not in dumped, _line("public view has no raw token")
+        assert API_KEY not in dumped, _line("public view has no raw API key")
+        assert PHONE not in dumped, _line("public view has no full phone")
+        assert "payload" not in dumped, _line("public view has no payload key")
+
+        stored = db.query(TenantWebhookEvent).filter(TenantWebhookEvent.id == event.id).one()
+        assert stored.payload["token"] == TOKEN, _line("stored row keeps raw body token")
+        assert stored.payload["api_key"] == API_KEY, _line("stored row keeps raw body api_key")
+        assert stored.payload["phone"] == PHONE, _line("stored row keeps raw body phone")
     finally:
         db.close()
         module_logger.removeHandler(handler)

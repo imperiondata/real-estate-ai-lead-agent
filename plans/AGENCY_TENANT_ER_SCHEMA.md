@@ -405,8 +405,11 @@ M-16 therefore remains **`Target-only`** in `plans/V2_CONSOLIDATED_STATUS_MATRIX
 - Legacy Redis keys are **not** migrated. `session_lock:{scoped_session_id}` in `main.py` stays byte-for-byte unchanged, so existing locks and in-flight state survive the Phase 4 deploy.
 - `resolve_webhook_tenant(...)` resolves the tenant from `webhook_destinations.phone_number_id` first, then from an already-verified tenant id. A `tenant_id` inside the provider payload is ignored. With no source it raises `WebhookTenantError` and inserts nothing.
 - Webhook logs go through `app.utils.redaction`. Token, API-key, authorization, secret, and password fields are dropped before logging, never merely masked.
+- The stored `tenant_webhook_events.payload` is not a response; callers use `webhook_public_view(event)`, which exposes only `id`, `tenant_id`, `provider`, and `external_id`.
 - `export_object_key(tenant_id, job_id)` returns the logical key `exports/tenants/<uuid>/<job>.csv`. Both arguments must be UUIDs, which rejects traversal. Download still builds the bytes in memory after the Phase 3 ownership re-check.
 - `app/api/portal_v2.py` stores the returned `object_key` on the export job. This is a column write, not a new revision.
+
+`tenant_key`, `tenant_scope_filter`, and `resolve_webhook_tenant` are the contract for new callers; legacy Redis, RAG, graph, and Twilio traffic are not migrated in this pass and are not claimed as tenant-scoped.
 
 M-16 remains **`Target-only`**. These helpers reduce cross-tenant leakage in cache keys, webhook attribution, and export paths; they do not enable row-level security.
 

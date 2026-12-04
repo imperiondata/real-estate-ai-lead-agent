@@ -77,6 +77,20 @@ def resolve_webhook_tenant(
     return event
 
 
+def webhook_public_view(event: TenantWebhookEvent) -> dict[str, Any]:
+    """Client-facing shape for a stored webhook event.
+
+    Only ``id``, ``tenant_id``, ``provider``, and ``external_id``. The stored
+    payload (which may contain secrets and PII) is never returned to a caller.
+    """
+    return {
+        "id": str(event.id),
+        "tenant_id": str(event.tenant_id),
+        "provider": event.provider,
+        "external_id": event.external_id,
+    }
+
+
 def _destination_tenant(db: Session, phone_number_id: str | None) -> uuid.UUID | None:
     if phone_number_id is None or not str(phone_number_id).strip():
         return None

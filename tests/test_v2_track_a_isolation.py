@@ -271,3 +271,30 @@ def test_webhook_log_redacts_token_api_key_and_full_phone(isolation_db) -> None:
         module_logger.removeHandler(handler)
         module_logger.setLevel(previous_level)
         module_logger.disabled = previous_disabled
+
+
+def test_webhook_public_view_scrubs_external_id(isolation_db) -> None:
+    db = isolation_db()
+    try:
+        event = resolve_webhook_tenant(
+            db,
+            phone_number_id="PN-A",
+            external_id=TOKEN,
+            payload={
+                "phone": PHONE,
+                "token": TOKEN,
+            },
+        )
+        dumped = json.dumps(webhook_public_view(event))
+        assert str(TENANT_A) in dumped, _line("public view carries tenant_id")
+        assert TOKEN not in dumped, _line("public view external_id has no raw token")
+        assert PHONE not in dumped, _line("public view has no full phone")
+        view = json.loads(dumped)
+        assert "external_id" in view, _line("public view keeps external_id key")
+        assert view["external_id"] is None, _line("secret external_id scrubbed to null")
+
+        event.external_id = "wamid.abc"
+        view = webhook_public_view(event)
+        assert view["external_id"] == "wamid.abc", _line("plain provider id returned unchanged")
+    finally:
+        db.close()

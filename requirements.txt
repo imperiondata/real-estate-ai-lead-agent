@@ -10,6 +10,8 @@ python-dotenv
 PyJWT
 bcrypt
 httpx
+# Starlette TestClient dependency. Without it, fastapi.testclient emits
+# StarletteDeprecationWarning. Runtime HTTP stays on httpx. Do not filter the warning.
 httpx2==2.18.1
 twilio
 prometheus_client

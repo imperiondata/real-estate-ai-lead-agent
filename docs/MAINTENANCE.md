@@ -458,8 +458,10 @@ npm run lint
 
 | File | Purpose |
 |------|---------|
-| `requirements.txt` | Direct runtime deps, **unpinned** |
+| `requirements.txt` | Direct runtime deps, **unpinned** except `httpx2` |
 | `requirements.lock` | Full pinned tree for install/deploy (**UTF-8**) |
+
+`httpx2==2.18.1` stays pinned in `requirements.txt` because CI installs that file, not the lock. Starlette's `TestClient` (re-exported by `fastapi.testclient`) emits `StarletteDeprecationWarning` if it falls back to `httpx`. Do not remove the pin, and do not filter the warning. Application HTTP calls stay on `httpx`. Guard: `tests/test_starlette_testclient.py`.
 
 Refresh lock after changing `.txt`:
 

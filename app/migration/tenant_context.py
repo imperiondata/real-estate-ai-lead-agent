@@ -21,3 +21,8 @@ def set_current_tenant_id(cursor, tenant_id: str) -> None:
         "SELECT set_config(%s, %s, true)",
         (TENANT_GUC, str(tenant_id)),
     )
+
+
+def reset_tenant_context(cursor) -> None:
+    """Reset session-level PostgreSQL GUCs cleanly."""
+    cursor.execute("RESET ALL")

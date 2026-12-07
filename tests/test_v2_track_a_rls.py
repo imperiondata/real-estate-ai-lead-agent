@@ -48,15 +48,28 @@ TENANT_TABLES = (
     "export_jobs",
     "webhook_destinations",
     "tenant_webhook_events",
+    "sessions",
+    "leads",
+    "messages",
+    "webhook_logs",
+    "pricing_rules",
+    "inventory_units",
+    "event_logs",
+    "follow_up_states",
+    "dlq_events",
+    "agents",
+    "approval_requests",
+    "agent_learning",
+    "notification_logs",
+    "lead_memories",
+    "agent_tasks",
 )
 NOT_FORCED = (
     "agencies",
     "users",
     "agency_memberships",
     "clients",
-    "leads",
-    "messages",
-    "webhook_logs",
+    "industry_profiles",
 )
 
 AGENCY_A = uuid.UUID("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa1")
@@ -282,9 +295,9 @@ def test_roles_are_restricted_and_force_rls_is_on_tenant_tables_only(rls_db: str
                 (list(TENANT_TABLES),),
             )
             forced = {row[0]: (row[1], row[2]) for row in cur.fetchall()}
-            assert set(forced) == set(TENANT_TABLES), _line("all nine tenant tables exist")
+            assert set(forced) == set(TENANT_TABLES), _line("all 24 tenant tables exist")
             assert all(flags == (True, True) for flags in forced.values()), _line(
-                "ENABLE and FORCE ROW LEVEL SECURITY on the nine tenant tables"
+                "ENABLE and FORCE ROW LEVEL SECURITY on all 24 tenant tables"
             )
 
             cur.execute(
@@ -295,9 +308,9 @@ def test_roles_are_restricted_and_force_rls_is_on_tenant_tables_only(rls_db: str
                 (list(NOT_FORCED),),
             )
             unforced = {row[0]: (row[1], row[2]) for row in cur.fetchall()}
-            assert set(unforced) == set(NOT_FORCED), _line("V1 and non-tenant tables exist")
+            assert set(unforced) == set(NOT_FORCED), _line("global and non-tenant tables exist")
             assert all(flags == (False, False) for flags in unforced.values()), _line(
-                "V1 tables and agencies/users/agency_memberships have no FORCE RLS"
+                "global tables (agencies/users/agency_memberships/clients/industry_profiles) have no FORCE RLS"
             )
 
             cur.execute(

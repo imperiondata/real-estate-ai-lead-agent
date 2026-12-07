@@ -10,6 +10,7 @@ python-dotenv
 PyJWT
 bcrypt
 httpx
+httpx2==2.18.1
 twilio
 prometheus_client
 APScheduler

@@ -23,7 +23,7 @@ from datetime import datetime, timedelta, timezone
 
 from app.automation_engine.engine import submit
 from config import settings, tenant_id_ctx
-from database import SessionLocal
+from database import SessionLocal, set_tenant_context_for_client
 from follow_up import (
     SCHEDULER_JOB_DURATION,
     apply_quiet_hours,
@@ -85,6 +85,7 @@ def check_and_send_followups_v3() -> None:
             for state in triggered_states:
                 session_id = state.session_id
                 _tenant_ctx.set(f"Client_{state.client_id}")
+                set_tenant_context_for_client(db, state.client_id)
 
                 session = db.query(Session).filter(Session.id == session_id).first()
                 lead = db.query(Lead).filter(Lead.session_id == session_id).first()

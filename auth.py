@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 import models
 from config import tenant_id_ctx
-from database import get_db
+from database import get_db, set_tenant_context_for_client
 
 load_dotenv()
 
@@ -78,6 +78,7 @@ def get_current_client(token: str = Depends(oauth2_scheme), db: Session = Depend
         raise credentials_exception
 
     tenant_id_ctx.set(f"Client_{client.id}")
+    set_tenant_context_for_client(db, client.id)
     return client
 
 # Dependency for Ingestion/Webhooks (API Key)
@@ -117,4 +118,5 @@ def get_client_by_api_key(
         )
 
     tenant_id_ctx.set(f"Client_{client.id}")
+    set_tenant_context_for_client(db, client.id)
     return client

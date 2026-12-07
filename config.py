@@ -200,14 +200,61 @@ if not settings.CLIENT_KEY_A:
 
 from contextlib import contextmanager
 from contextvars import ContextVar
+import uuid as _uuid
+
 request_id_ctx = ContextVar("request_id", default="SYS")
 tenant_id_ctx = ContextVar("tenant_id", default="None")
+rls_tenant_id_ctx: ContextVar[str | None] = ContextVar("rls_tenant_id", default=None)
+
+
+def is_valid_tenant_uuid(value: str | None) -> str | None:
+    """Return canonical lowercase UUID text when ``value`` is a valid UUID, else None."""
+    if value is None:
+        return None
+    raw = str(value).strip()
+    if not raw:
+        return None
+    try:
+        return str(_uuid.UUID(raw))
+    except (ValueError, AttributeError):
+        return None
+
+
+def resolve_active_tenant_guc() -> str | None:
+    """Return active UUID (or explicit test GUC) for ``app.current_tenant_id``, else None.
+
+    V1 log-only labels (``None``, ``Pending``, ``ops``, ``system``, ``Client_<id>``)
+    do not represent PostgreSQL UUIDs and return ``None`` unless explicitly bound via
+    ``rls_tenant_id_ctx``.
+    """
+    explicit = rls_tenant_id_ctx.get()
+    if explicit is not None:
+        cleaned = str(explicit).strip()
+        return cleaned if cleaned else None
+    return is_valid_tenant_uuid(tenant_id_ctx.get())
 
 
 @contextmanager
 def use_tenant(value: str):
     token = tenant_id_ctx.set(str(value) if value else "None")
+    parsed_uuid = is_valid_tenant_uuid(value)
+    rls_token = rls_tenant_id_ctx.set(parsed_uuid) if parsed_uuid is not None else None
     try:
         yield
     finally:
+        if rls_token is not None:
+            rls_tenant_id_ctx.reset(rls_token)
         tenant_id_ctx.reset(token)
+
+
+@contextmanager
+def use_rls_tenant(value: str | None):
+    """Explicitly scope PostgreSQL ``app.current_tenant_id`` (supports negative tests)."""
+    cleaned = str(value).strip() if value is not None else None
+    rls_token = rls_tenant_id_ctx.set(cleaned if cleaned else None)
+    log_token = tenant_id_ctx.set(cleaned or "None")
+    try:
+        yield
+    finally:
+        tenant_id_ctx.reset(log_token)
+        rls_tenant_id_ctx.reset(rls_token)

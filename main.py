@@ -150,7 +150,7 @@ async def _send_whatsapp_via_ee(
     )
 
 from crm_sync import crm_resync_job
-from database import engine, Base, get_db, SessionLocal
+from database import engine, Base, get_db, SessionLocal, set_tenant_context_for_client
 from follow_up import check_and_send_followups
 from metrics import BACKGROUND_FAILURE_COUNT, INTEGRATION_FAILURES
 from app.api.events import router as events_router
@@ -257,25 +257,26 @@ def escalation_cron_job():
             ).all()
 
             for log in expired_10m:
-                tenant_id_ctx.set(f"Client_{log.client_id}")
-                logger.warning(f"⚠️ 10M ESCALATION TRIGGERED: Lead {log.lead_id} ignored by {log.assigned_agent}.")
+                with use_tenant(f"Client_{log.client_id}"):
+                    set_tenant_context_for_client(db, log.client_id)
+                    logger.warning(f"⚠️ 10M ESCALATION TRIGGERED: Lead {log.lead_id} ignored by {log.assigned_agent}.")
 
-                manager = db.query(Agent).filter(Agent.client_id == log.client_id, Agent.is_manager == True).first()
-                if manager and manager.phone:
-                    try:
-                        msg = f"🚨 *10-Min Escalation:* Lead #{log.lead_id} was ignored by {log.assigned_agent}. Please review immediately."
-                        send_whatsapp_blocking(
-                            to=manager.phone,
-                            body=msg,
-                            tenant_id=f"Client_{log.client_id}",
-                            entity_id=f"lead:{log.lead_id}",
-                            source="escalation_10m",
-                        )
-                    except Exception as e:
-                        logger.error(f"10m escalation Twilio failed: {e}")
+                    manager = db.query(Agent).filter(Agent.client_id == log.client_id, Agent.is_manager == True).first()
+                    if manager and manager.phone:
+                        try:
+                            msg = f"🚨 *10-Min Escalation:* Lead #{log.lead_id} was ignored by {log.assigned_agent}. Please review immediately."
+                            send_whatsapp_blocking(
+                                to=manager.phone,
+                                body=msg,
+                                tenant_id=f"Client_{log.client_id}",
+                                entity_id=f"lead:{log.lead_id}",
+                                source="escalation_10m",
+                            )
+                        except Exception as e:
+                            logger.error(f"10m escalation Twilio failed: {e}")
 
-                log.status = "escalated_10m"
-                log.escalate_at = now + timedelta(minutes=20)  # Schedule next check 20 mins from now (30 mins total)
+                    log.status = "escalated_10m"
+                    log.escalate_at = now + timedelta(minutes=20)  # Schedule next check 20 mins from now (30 mins total)
 
             # --- 30-MINUTE ESCALATION ---
             expired_30m = db.query(NotificationLog).filter(
@@ -284,25 +285,26 @@ def escalation_cron_job():
             ).all()
 
             for log in expired_30m:
-                tenant_id_ctx.set(f"Client_{log.client_id}")
-                logger.error(
-                    f"🚨 30M CRITICAL ESCALATION TRIGGERED: Lead {log.lead_id} still unacknowledged! Alerting Director.")
+                with use_tenant(f"Client_{log.client_id}"):
+                    set_tenant_context_for_client(db, log.client_id)
+                    logger.error(
+                        f"🚨 30M CRITICAL ESCALATION TRIGGERED: Lead {log.lead_id} still unacknowledged! Alerting Director.")
 
-                director = resolve_escalation_recipient(db, log.client_id, "30m")
-                if director and director.phone:
-                    try:
-                        msg = f"🚨 *URGENT ESCALATION (30 Min)*\nLead #{log.lead_id} requires immediate Director intervention."
-                        send_whatsapp_blocking(
-                            to=director.phone,
-                            body=msg,
-                            tenant_id=f"Client_{log.client_id}",
-                            entity_id=f"lead:{log.lead_id}",
-                            source="escalation_30m",
-                        )
-                    except Exception as e:
-                        logger.error(f"30m escalation Twilio failed: {e}")
+                    director = resolve_escalation_recipient(db, log.client_id, "30m")
+                    if director and director.phone:
+                        try:
+                            msg = f"🚨 *URGENT ESCALATION (30 Min)*\nLead #{log.lead_id} requires immediate Director intervention."
+                            send_whatsapp_blocking(
+                                to=director.phone,
+                                body=msg,
+                                tenant_id=f"Client_{log.client_id}",
+                                entity_id=f"lead:{log.lead_id}",
+                                source="escalation_30m",
+                            )
+                        except Exception as e:
+                            logger.error(f"30m escalation Twilio failed: {e}")
 
-                log.status = "escalated_30m"
+                    log.status = "escalated_30m"
 
             # --- NOTIFICATION DELIVERY FAILURE HANDLER (P0.6: alert once) ---
             failed_notifs = db.query(NotificationLog).filter(
@@ -312,11 +314,12 @@ def escalation_cron_job():
             from notification_service import terminal_status_after_failed_delivery_alert
 
             for log in failed_notifs:
-                tenant_id_ctx.set(f"Client_{log.client_id}")
-                logger.error(f"⚠️ NOTIFICATION DELIVERY FAILED: Lead {log.lead_id}, agent {log.assigned_agent}")
-                send_critical_alert("Notification Delivery Failure",
-                    f"Lead {log.lead_id} failed to deliver to {log.assigned_agent}.")
-                log.status = terminal_status_after_failed_delivery_alert(log.status)
+                with use_tenant(f"Client_{log.client_id}"):
+                    set_tenant_context_for_client(db, log.client_id)
+                    logger.error(f"⚠️ NOTIFICATION DELIVERY FAILED: Lead {log.lead_id}, agent {log.assigned_agent}")
+                    send_critical_alert("Notification Delivery Failure",
+                        f"Lead {log.lead_id} failed to deliver to {log.assigned_agent}.")
+                    log.status = terminal_status_after_failed_delivery_alert(log.status)
 
             db.commit()
         except Exception as e:
@@ -672,15 +675,17 @@ async def _session_turn_locked(session_id: str, body: str, client_id: int) -> st
         )
         raise RuntimeError("session_lock_unavailable")
     try:
-        with SessionLocal() as db:
-            payload = LeadIngestionPayload(
-                session_id=scoped_session_id,
-                source="whatsapp",
-                message=body,
-                whatsapp_opt_in=True,
-            )
-            # Single in-flight turn — never cancel/re-run, so is_background=False.
-            return await process_unified_lead(payload, db, client_id, background=False)
+        with use_tenant(f"Client_{client_id}"):
+            with SessionLocal() as db:
+                set_tenant_context_for_client(db, client_id)
+                payload = LeadIngestionPayload(
+                    session_id=scoped_session_id,
+                    source="whatsapp",
+                    message=body,
+                    whatsapp_opt_in=True,
+                )
+                # Single in-flight turn — never cancel/re-run, so is_background=False.
+                return await process_unified_lead(payload, db, client_id, background=False)
     finally:
         await lock.release()
 
@@ -779,67 +784,69 @@ async def background_process_and_push(session_id: str, Body: str, client_id: int
             )
             return
 
-        with SessionLocal() as db:
-            try:
-                payload = LeadIngestionPayload(
-                    session_id=scoped_session_id,
-                    source="whatsapp",
-                    message=Body,
-                    whatsapp_opt_in=True,
-                )
-                reply_text = await process_unified_lead(payload, db, client_id, background=True)
-                media_url = None
+        with use_tenant(f"Client_{client_id}"):
+            with SessionLocal() as db:
+                set_tenant_context_for_client(db, client_id)
                 try:
-                    from app.agents.whatsapp_agent import take_outbound_media_url
+                    payload = LeadIngestionPayload(
+                        session_id=scoped_session_id,
+                        source="whatsapp",
+                        message=Body,
+                        whatsapp_opt_in=True,
+                    )
+                    reply_text = await process_unified_lead(payload, db, client_id, background=True)
+                    media_url = None
+                    try:
+                        from app.agents.whatsapp_agent import take_outbound_media_url
 
-                    media_url = take_outbound_media_url(session_id=scoped_session_id)
-                except Exception:  # noqa: BLE001
-                    pass
-                result = await _send_whatsapp_via_ee(
-                    client_id,
-                    phone,
-                    reply_text or _wa_fallback_body(),
-                    scoped_session_id,
-                    source="background_push",
-                    media_url=media_url,
-                )
-                if result.get("status") == "error":
-                    raise RuntimeError(result.get("error") or "ee_send_failed")
-                logger.info("Background task pushed response to %s via EE", scoped_session_id)
-            except Exception as e:
-                logger.error("Background task failed for %s: %s", scoped_session_id, e)
-                try:
+                        media_url = take_outbound_media_url(session_id=scoped_session_id)
+                    except Exception:  # noqa: BLE001
+                        pass
                     result = await _send_whatsapp_via_ee(
                         client_id,
                         phone,
-                        _wa_fallback_body(),
+                        reply_text or _wa_fallback_body(),
                         scoped_session_id,
-                        source="background_fallback",
+                        source="background_push",
+                        media_url=media_url,
                     )
                     if result.get("status") == "error":
-                        raise RuntimeError(result.get("error") or "ee_fallback_failed")
-                    logger.warning(
-                        "FALLBACK | session=%s | reason=background_task_failure | detail=graceful_fallback_via_ee",
-                        scoped_session_id,
-                    )
-                except Exception as fallback_err:
-                    logger.error("FALLBACK push also failed for %s: %s", scoped_session_id, fallback_err)
-                    BACKGROUND_FAILURE_COUNT.labels(component="twilio").inc()
-                    INTEGRATION_FAILURES.labels(integration="twilio").inc()
-                    db.add(
-                        models.DLQEvent(
-                            target_endpoint="twilio_outbound",
-                            payload={
-                                "session_id": scoped_session_id,
-                                "body": _wa_fallback_body(),
-                                "to": f"whatsapp:{phone}",
-                            },
-                            error_trace=str(fallback_err),
-                            status="pending",
-                            client_id=client_id,
+                        raise RuntimeError(result.get("error") or "ee_send_failed")
+                    logger.info("Background task pushed response to %s via EE", scoped_session_id)
+                except Exception as e:
+                    logger.error("Background task failed for %s: %s", scoped_session_id, e)
+                    try:
+                        result = await _send_whatsapp_via_ee(
+                            client_id,
+                            phone,
+                            _wa_fallback_body(),
+                            scoped_session_id,
+                            source="background_fallback",
                         )
-                    )
-                    db.commit()
+                        if result.get("status") == "error":
+                            raise RuntimeError(result.get("error") or "ee_fallback_failed")
+                        logger.warning(
+                            "FALLBACK | session=%s | reason=background_task_failure | detail=graceful_fallback_via_ee",
+                            scoped_session_id,
+                        )
+                    except Exception as fallback_err:
+                        logger.error("FALLBACK push also failed for %s: %s", scoped_session_id, fallback_err)
+                        BACKGROUND_FAILURE_COUNT.labels(component="twilio").inc()
+                        INTEGRATION_FAILURES.labels(integration="twilio").inc()
+                        db.add(
+                            models.DLQEvent(
+                                target_endpoint="twilio_outbound",
+                                payload={
+                                    "session_id": scoped_session_id,
+                                    "body": _wa_fallback_body(),
+                                    "to": f"whatsapp:{phone}",
+                                },
+                                error_trace=str(fallback_err),
+                                status="pending",
+                                client_id=client_id,
+                            )
+                        )
+                        db.commit()
     finally:
         if lock_acquired:
             await lock.release()
@@ -886,23 +893,25 @@ async def _emit_turn_events_deferred(
 ) -> None:
     """Bus publish with a private DB session — safe after the reply path returns."""
     try:
-        with SessionLocal() as db:
-            lead = (
-                db.query(models.Lead)
-                .filter(models.Lead.id == lead_id, models.Lead.client_id == client_id)
-                .first()
-            )
-            if not lead:
-                return
-            await _emit_turn_events(
-                client_id=client_id,
-                scoped_session_id=scoped_session_id,
-                lead=lead,
-                source_channel=source_channel,
-                is_new_lead=is_new_lead,
-                message=message,
-                db=db,
-            )
+        with use_tenant(f"Client_{client_id}"):
+            with SessionLocal() as db:
+                set_tenant_context_for_client(db, client_id)
+                lead = (
+                    db.query(models.Lead)
+                    .filter(models.Lead.id == lead_id, models.Lead.client_id == client_id)
+                    .first()
+                )
+                if not lead:
+                    return
+                await _emit_turn_events(
+                    client_id=client_id,
+                    scoped_session_id=scoped_session_id,
+                    lead=lead,
+                    source_channel=source_channel,
+                    is_new_lead=is_new_lead,
+                    message=message,
+                    db=db,
+                )
     except Exception as e:  # noqa: BLE001
         logger.debug("deferred turn events skipped: %s", e)
 

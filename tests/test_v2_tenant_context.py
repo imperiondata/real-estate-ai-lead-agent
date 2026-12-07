@@ -44,9 +44,12 @@ def test_helper_does_not_default_a_missing_value():
     assert cursor.calls == []
 
 
-def test_v1_paths_do_not_set_the_tenant_guc():
-    for relative in ("database.py", "main.py"):
-        text = (ROOT / relative).read_text(encoding="utf-8")
-        assert "set_current_tenant_id" not in text
-        assert "app.current_tenant_id" not in text
-        assert "app.tenant_id" not in text
+def test_database_and_main_never_use_wrong_guc_or_default_tenant():
+    """database.py uses only canonical app.current_tenant_id when context is bound."""
+    db_text = (ROOT / "database.py").read_text(encoding="utf-8")
+    main_text = (ROOT / "main.py").read_text(encoding="utf-8")
+    assert "app.current_tenant_id" in db_text
+    assert "app.tenant_id" not in db_text
+    assert "app.tenant_id" not in main_text
+    assert "app.current_tenant_id" not in main_text
+    assert "RESET ALL" in db_text

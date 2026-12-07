@@ -28,7 +28,7 @@ from app.tenancy.models import (
     TenantMembership,
     User,
 )
-from database import get_db
+from database import apply_tenant_guc_to_session, get_db
 
 CREDENTIALS_DETAIL = "Could not validate credentials"
 LOGIN_FAILURE = "Incorrect email or password"
@@ -104,6 +104,9 @@ def resolve_authorized_tenant(
         raise HTTPException(status.HTTP_400_BAD_REQUEST, detail=TENANT_REQUIRED)
     if len(set(explicit)) != 1 or (header_id is not None and header_id != explicit[0]):
         raise HTTPException(status.HTTP_403_FORBIDDEN, detail=TENANT_MISMATCH)
+
+    if scope == "portal":
+        apply_tenant_guc_to_session(db, str(explicit[0]))
 
     tenant = db.query(Tenant).filter(Tenant.id == explicit[0]).one_or_none()
     if tenant is None:

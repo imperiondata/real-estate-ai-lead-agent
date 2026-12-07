@@ -25,8 +25,8 @@ import logging
 import re
 from typing import Optional, Set
 
-from config import settings
-from database import SessionLocal
+from config import settings, use_tenant
+from database import SessionLocal, set_tenant_context_for_client
 from models import Lead, Message, Session
 from sqlalchemy.orm import Session as DBSession
 
@@ -359,10 +359,12 @@ class WhatsAppAgent:
         Awaited when TEST_MODE so unit tests see scores immediately.
         """
         try:
-            with SessionLocal() as db:
-                lead = db.query(Lead).filter(Lead.id == lead_id, Lead.client_id == client_id).first()
-                if not lead:
-                    return
+            with use_tenant(f"Client_{client_id}"):
+                with SessionLocal() as db:
+                    set_tenant_context_for_client(db, client_id)
+                    lead = db.query(Lead).filter(Lead.id == lead_id, Lead.client_id == client_id).first()
+                    if not lead:
+                        return
 
                 scores = score_lead(lead, db=db, client_id=client_id)
                 for k, v in scores.items():

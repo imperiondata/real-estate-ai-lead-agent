@@ -4,6 +4,11 @@ on:
   push:
     branches:
       - remediation/p0-security-fixes
+      - feat/v2-multi-industry-staging
+      - feat/v2-track-b-engine
+  pull_request:
+    branches:
+      - feat/v2-multi-industry-staging
   workflow_dispatch:
 
 permissions:

@@ -1,3 +1,4 @@
+import re
 from contextlib import contextmanager
 from sqlalchemy import create_engine, event, text
 from sqlalchemy.orm import Session, sessionmaker, declarative_base
@@ -81,6 +82,9 @@ def attach_tenant_context_listeners(session_factory, bind_engine=None) -> None:
     def _apply_tenant_guc_after_begin(session, transaction, connection):
         if connection.dialect.name != "postgresql":
             return
+        role = session.info.get("tenant_role")
+        if role:
+            connection.execute(text(f"SET LOCAL ROLE {role}"))
         tid = session.info.get("tenant_id")
         if tid is None:
             tid = resolve_active_tenant_guc()
@@ -155,7 +159,11 @@ def tenant_session(
     with use_rls_tenant(tenant_id):
         db = factory()
         cleaned = str(tenant_id).strip() if tenant_id is not None else ""
+        if role is not None and not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", role):
+            raise ValueError(f"Invalid SQL role name: {role!r}")
         db.info["tenant_id"] = cleaned or None
+        if role:
+            db.info["tenant_role"] = role
         try:
             if role and db.get_bind() is not None and db.get_bind().dialect.name == "postgresql":
                 db.execute(text(f"SET LOCAL ROLE {role}"))

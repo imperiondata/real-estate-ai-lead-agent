@@ -9,6 +9,7 @@ Never connects to ``realestate_db``, ``LIVE_DATABASE_URL``, or Render.
 
 from __future__ import annotations
 
+import asyncio
 import os
 import uuid
 from urllib.parse import urlparse
@@ -346,8 +347,7 @@ def test_session_local_and_pool_reset_propagate_tenant_guc_under_imperion_app(mi
         assert [r.name for r in db.query(v1_models.Lead).all()] == ["Lead Beta"]
 
 
-@pytest.mark.asyncio
-async def test_ceo_worker_propagates_tenant_guc_to_sqlalchemy_session(migrated_rls_db):
+def test_ceo_worker_propagates_tenant_guc_to_sqlalchemy_session(migrated_rls_db):
     SessionFactory = migrated_rls_db["SessionFactory"]
     observed = {}
 
@@ -359,7 +359,7 @@ async def test_ceo_worker_propagates_tenant_guc_to_sqlalchemy_session(migrated_r
 
     ceo = CEOOrchestrator(registry=AgentRegistry())
     ceo.register_agent("rls_worker_probe", handler, ["lead.scored"])
-    await ceo.handle_event({"event_type": "lead.scored", "tenant_id": str(TENANT_B)})
+    asyncio.run(ceo.handle_event({"event_type": "lead.scored", "tenant_id": str(TENANT_B)}))
 
     assert observed["guc"] == str(TENANT_B)
     assert observed["leads"] == ["Lead Beta"]

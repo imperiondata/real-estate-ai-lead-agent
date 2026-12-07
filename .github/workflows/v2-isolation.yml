@@ -2,19 +2,32 @@ name: v2-isolation
 
 on:
   push:
+    branches:
+      - remediation/p0-security-fixes
+      - feat/v2-multi-industry-staging
+      - feat/v2-track-b-engine
     paths:
       - "app/migration/**"
       - "app/industry/**"
+      - "app/tenancy/**"
+      - "alembic/**"
       - "scripts/**"
       - "tests/test_v2_agency_isolation.py"
+      - "tests/test_staging_postgres_rls.py"
       - ".github/workflows/v2-isolation.yml"
   pull_request:
+    branches:
+      - feat/v2-multi-industry-staging
     paths:
       - "app/migration/**"
       - "app/industry/**"
+      - "app/tenancy/**"
+      - "alembic/**"
       - "scripts/**"
       - "tests/test_v2_agency_isolation.py"
+      - "tests/test_staging_postgres_rls.py"
       - ".github/workflows/v2-isolation.yml"
+  workflow_dispatch:
 
 permissions:
   contents: read

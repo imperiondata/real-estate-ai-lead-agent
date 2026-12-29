@@ -587,7 +587,7 @@ def check_and_send_followups():
                         # Normalize phone format (ensure it starts with +)
                         clean_phone = lead.phone.strip()
                         if not clean_phone.startswith("+"):
-                            # If it starts with 10 digits (e.g. 9163962356), prepend +
+                            # If it starts with 10 digits (e.g. 9999900002), prepend +
                             clean_phone = f"+{clean_phone}"
 
                         if settings.TEST_MODE:

@@ -38,7 +38,7 @@ export default function PrivacyPolicyPage() {
             <p>
               If you have any questions about this Privacy Policy, please contact us at: <br/>
               <strong>Imperion Data Systems Private Limited</strong><br/>
-              Email: info.imperiondatasystem@gmail.com
+              Email: contact@example.test
             </p>
           </section>
         </div>

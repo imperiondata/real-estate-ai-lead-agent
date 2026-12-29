@@ -73,7 +73,7 @@ export default function ContactPage() {
                   </div>
                   <div>
                     <p className="text-sm text-slate-500 dark:text-zinc-400 font-medium">Email us at</p>
-                    <p className="text-slate-900 dark:text-white group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors">info.imperiondatasystem@gmail.com</p>
+                    <p className="text-slate-900 dark:text-white group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors">contact@example.test</p>
                   </div>
                 </div>
 
@@ -83,7 +83,7 @@ export default function ContactPage() {
                   </div>
                   <div>
                     <p className="text-sm text-slate-500 dark:text-zinc-400 font-medium">Call us at</p>
-                    <p className="text-slate-900 dark:text-white group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors">+91 8308755482</p>
+                    <p className="text-slate-900 dark:text-white group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors">+91 9999900003</p>
                   </div>
                 </div>
 

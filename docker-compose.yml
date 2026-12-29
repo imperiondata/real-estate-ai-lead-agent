@@ -80,7 +80,7 @@ services:
       GENERIC_TIMEZONE: Asia/Kolkata
       TZ: Asia/Kolkata
       # Persist encrypted credentials across restarts (local dev only — change in prod)
-      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:-ireios-local-n8n-encryption-key}
+      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:-local-dev-placeholder}
     volumes:
       - n8ndata:/home/node/.n8n
     restart: always

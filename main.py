@@ -182,15 +182,26 @@ logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(
 
 
 class SecurePIILogFilter(logging.Filter):
+    """Redact formatted log messages (including `%s` arguments) before output."""
+
     def filter(self, record):
+        if getattr(record, "_pii_redacted", False):
+            return True
         req_id = request_id_ctx.get()
         tenant_id = tenant_id_ctx.get()
-        msg = str(record.msg)
+        try:
+            msg = record.getMessage()
+        except Exception:
+            msg = str(record.msg)
+            if record.args:
+                msg = f"{msg} {record.args}"
 
         from app.utils.redaction import redact_text
         msg = redact_text(msg)
 
         record.msg = f"[Req: {req_id}] [Tenant: {tenant_id}] {msg}"
+        record.args = None
+        record._pii_redacted = True
         return True
 
 
@@ -1972,6 +1983,8 @@ def export_leads(
     """
     Exports all leads for the given client in CSV format using StreamingResponse.
     """
+    from app.utils.redaction import sanitize_csv_cell
+
     leads = db.query(models.Lead).filter(models.Lead.client_id == current_client.id).all()
     
     stream = StringIO()
@@ -1979,11 +1992,18 @@ def export_leads(
     writer.writerow(["Session ID", "Name", "Phone", "Budget", "Location", "Intent", "Score", "Visit Date", "Updated At"])
     
     for lead in leads:
-        writer.writerow([
-            lead.session_id, lead.name or "N/A", lead.phone or "N/A",
-            lead.budget or "N/A", lead.location or "N/A", lead.intent or "N/A",
-            lead.score or "Low", lead.visit_date or "N/A", str(lead.updated_at)
-        ])
+        raw_row = [
+            lead.session_id,
+            lead.name or "N/A",
+            lead.phone or "N/A",
+            lead.budget or "N/A",
+            lead.location or "N/A",
+            lead.intent or "N/A",
+            lead.score or "Low",
+            lead.visit_date or "N/A",
+            str(lead.updated_at),
+        ]
+        writer.writerow([sanitize_csv_cell(cell) for cell in raw_row])
     
     response = StreamingResponse(iter([stream.getvalue()]), media_type="text/csv")
     response.headers["Content-Disposition"] = f"attachment; filename=leads_export_{current_client.id}.csv"

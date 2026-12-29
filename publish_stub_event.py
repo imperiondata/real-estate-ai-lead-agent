@@ -26,8 +26,9 @@ async def main(args) -> None:
     from config import settings
     redis = aioredis.from_url(settings.REDIS_URL, decode_responses=True)
     try:
-        payload = json.loads(args.payload) if args.payload else {}
-        envelope = event_bus.build_envelope(args.event_type, args.tenant_id, args.entity_id, payload, source="stub")
+        raw_payload = json.loads(args.payload) if args.payload else {}
+        claimed_payload = event_bus.claim_check_payload(raw_payload, args.tenant_id)
+        envelope = event_bus.build_envelope(args.event_type, args.tenant_id, args.entity_id, claimed_payload, source="stub")
         await redis.xadd(settings.EVENT_STREAM_KEY, {"data": json.dumps(envelope, default=str)})
         print(f"published event_id={envelope['event_id']} type={args.event_type} tenant={args.tenant_id}")
     finally:

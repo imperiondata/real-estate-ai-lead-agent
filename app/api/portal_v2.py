@@ -5,6 +5,8 @@ Login is JSON, not the v1 form. The v1 login route is unchanged.
 
 from __future__ import annotations
 
+import csv
+import io
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -24,7 +26,8 @@ from app.tenancy.auth import (
     issue_v2_token,
     resolve_authorized_tenant,
 )
-from app.tenancy.models import PLATFORM_ROLES, ExportJob, TenantMembership, User
+from app.tenancy.models import PLATFORM_ROLES, TENANT_MEMBER_ROLES, ExportJob, TenantMembership, User
+from app.utils.redaction import sanitize_csv_cell
 from database import get_db
 
 router = APIRouter()
@@ -145,12 +148,17 @@ def download_portal_export(
         )
         .one_or_none()
     )
-    if membership is None:
+    if (
+        membership is None
+        or membership.role not in TENANT_MEMBER_ROLES
+        or membership.role != actor_role
+    ):
         raise HTTPException(status.HTTP_403_FORBIDDEN, detail=ACCESS_DENIED)
 
-    # actor_role was re-read above and is not compared to the live membership role.
-    body = f"{EXPORT_MARKER},{job.id}\n"
-    return Response(content=body, media_type="text/csv")
+    stream = io.StringIO()
+    writer = csv.writer(stream, lineterminator="\n")
+    writer.writerow([sanitize_csv_cell(EXPORT_MARKER), sanitize_csv_cell(job.id)])
+    return Response(content=stream.getvalue(), media_type="text/csv")
 
 
 def _optional_uuid(value: str | None) -> uuid.UUID | None:

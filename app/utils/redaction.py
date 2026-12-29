@@ -148,3 +148,19 @@ def redact_payload(obj: Any) -> Any:
     elif isinstance(obj, str):
         return redact_text(obj)
     return obj
+
+
+_CSV_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+
+
+def sanitize_csv_cell(value: Any) -> str:
+    """Neutralize leading spreadsheet formula-injection characters on CSV cells."""
+    if value is None:
+        return ""
+    text = str(value)
+    stripped = text.lstrip()
+    if (text and text[0] in _CSV_FORMULA_PREFIXES) or (
+        stripped and stripped[0] in ("=", "+", "-", "@")
+    ):
+        return f"'{text}"
+    return text

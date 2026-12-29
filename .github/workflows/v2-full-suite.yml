@@ -6,6 +6,7 @@ on:
       - remediation/p0-security-fixes
       - feat/v2-multi-industry-staging
       - feat/v2-track-b-engine
+      - fix/pre-phase1-security-hardening
   pull_request:
     branches:
       - feat/v2-multi-industry-staging
@@ -63,10 +64,7 @@ jobs:
           python scripts/ci_bootstrap_db.py > bootstrap.txt 2>&1
           code=$?
           if [ "$code" -ne 0 ]; then
-            cat bootstrap.txt | while IFS= read -r line; do
-              clean=$(printf '%s' "$line" | tr '\r' ' ' | cut -c1-180)
-              echo "::error::$clean"
-            done
+            echo "::error::ci_bootstrap_db.py failed with exit code $code"
           fi
           exit $code
       - name: Run the suite
@@ -75,10 +73,7 @@ jobs:
           python -m pytest tests -q --tb=line --junitxml=pytest-report.xml > pytest-run.txt 2>&1
           code=$?
           if [ "$code" -ne 0 ]; then
-            tail -n 30 pytest-run.txt | while IFS= read -r line; do
-              clean=$(printf '%s' "$line" | tr '\r' ' ' | cut -c1-180)
-              echo "::error::$clean"
-            done
+            echo "::error::pytest suite failed with exit code $code (inspect uploaded pytest-report artifact)"
           fi
           exit $code
       - name: Prove the 27 V2 tests passed in this run

@@ -29,13 +29,17 @@ logger = logging.getLogger("competitor_monitor")
 
 
 async def _publish(envelopes: list[dict]) -> None:
-    """Publish envelopes via a fresh, short-lived Redis connection."""
+    """Publish claim-checked envelopes via a fresh, short-lived Redis connection."""
     if not envelopes:
         return
     r = aioredis.from_url(settings.REDIS_URL, decode_responses=True)
     try:
         for env in envelopes:
-            await r.xadd(settings.EVENT_STREAM_KEY, {"data": json.dumps(env, default=str)})
+            claimed = EventBusClient.claim_check_payload(
+                env.get("payload"), env.get("tenant_id", "")
+            )
+            safe_env = {**env, "payload": claimed}
+            await r.xadd(settings.EVENT_STREAM_KEY, {"data": json.dumps(safe_env, default=str)})
     finally:
         try:
             await r.aclose()

@@ -503,8 +503,8 @@ def test_download_rechecks_membership_and_does_not_trust_stored_role(rbac) -> No
     finally:
         db.close()
     changed = rbac.client.get(f"/api/v2/portal/exports/{job_id}/download", headers=headers)
-    assert changed.status_code == 200, _line("live role change still allows an active member")
-    assert EXPORT_MARKER in changed.text, _line("file marker is returned only after the check")
+    assert changed.status_code == 403, _line("role mismatch against enqueue-time actor_role is 403")
+    assert EXPORT_MARKER not in changed.text, _line("denied role mismatch has no file bytes")
 
     db = rbac.sessions()
     try:

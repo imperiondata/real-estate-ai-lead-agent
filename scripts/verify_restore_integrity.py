@@ -9,6 +9,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 import logging
 from sqlalchemy import create_engine, text
@@ -22,10 +23,15 @@ def parse_args():
     parser = argparse.ArgumentParser(description="Verify restored database integrity.")
     parser.add_argument(
         "--db-url",
-        default="postgresql://postgres:Mayank%401@localhost:5432/paas_drill_db",
-        help="Database connection URL to verify (default: local paas_drill_db)",
+        default=None,
+        help="Database connection URL to verify (or set DR_RESTORE_DATABASE_URL)",
     )
-    return parser.parse_args()
+    args = parser.parse_args()
+    db_url = (args.db_url or os.getenv("DR_RESTORE_DATABASE_URL") or "").strip()
+    if not db_url:
+        parser.error("--db-url or DR_RESTORE_DATABASE_URL environment variable is required")
+    args.db_url = db_url
+    return args
 
 
 def run_integrity_audit(db_url: str) -> bool:

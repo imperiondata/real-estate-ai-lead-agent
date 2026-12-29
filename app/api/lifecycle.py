@@ -62,14 +62,18 @@ def _verify_admin_key(api_key: str = Depends(admin_api_key_header)):
 
 
 async def _publish_event(event_type: str, client_id: int, entity_id: str, payload: dict) -> None:
-    """Publish a lifecycle event to the Redis Streams bus."""
+    """Publish a claim-checked lifecycle event to the Redis Streams bus."""
+    from app.clients.event_bus_client import EventBusClient
+
+    tenant_id = f"Client_{client_id}"
+    claimed_payload = EventBusClient.claim_check_payload(payload, tenant_id)
     envelope = {
         "event_id": f"lifecycle_{event_type}_{entity_id}",
         "event_type": event_type,
-        "tenant_id": f"Client_{client_id}",
+        "tenant_id": tenant_id,
         "entity_id": str(entity_id),
         "source": "lifecycle_api",
-        "payload": payload,
+        "payload": claimed_payload,
     }
     r = aioredis.from_url(settings.REDIS_URL, decode_responses=True)
     try:
@@ -112,10 +116,10 @@ async def inject_lifecycle_event(
     try:
         await _publish_event(body.event_type, lead.client_id, str(lead.id), payload)
     except Exception as e:
-        logger.error("lifecycle publish failed: %s", e)
+        logger.error("lifecycle publish failed: %s", type(e).__name__)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to publish event: {e}",
+            detail="Failed to publish lifecycle event",
         )
 
     return {

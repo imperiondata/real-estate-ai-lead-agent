@@ -36,7 +36,7 @@ def seed_test_clients():
             manager_1 = models.Agent(
                 client_id=client_1.id,
                 name="System Admin",
-                phone="+918097781103",
+                phone="+919999900001",
                 email=client_1.email,
                 is_manager=True,
                 is_director=True,
@@ -54,7 +54,7 @@ def seed_test_clients():
             agent_1 = models.Agent(
                 client_id=client_1.id,
                 name="Sneha Patil",
-                phone="+918097781103",
+                phone="+919999900001",
                 email="sneha@revenueos.com",
                 is_manager=False,
                 locations="Wakad, Hinjewadi, Tathawade",  # <-- ADD THESE METADATA FIELDS
@@ -88,7 +88,7 @@ def seed_test_clients():
             manager_2 = models.Agent(
                 client_id=client_2.id,
                 name="System Admin",
-                phone="+918097781103",
+                phone="+919999900001",
                 email=client_2.email,
                 is_manager=True,
                 is_director=True,
@@ -106,7 +106,7 @@ def seed_test_clients():
             agent_2 = models.Agent(
                 client_id=client_2.id,
                 name="Sneha Patil",
-                phone="+918097781103",
+                phone="+919999900001",
                 email="sneha@revenueos.com",
                 is_manager=False,
                 locations="Wakad, Hinjewadi, Tathawade",  # <-- ADD THESE METADATA FIELDS

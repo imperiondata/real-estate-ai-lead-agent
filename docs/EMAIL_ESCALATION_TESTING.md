@@ -142,7 +142,7 @@ WHERE status = 'pending_ack';
 #### 3. Expected Output
 Within 60 seconds, the background scheduler runs the `escalation_cron_job`. Watch your terminal logs:
 *   The console outputs: `⚠️ 10M ESCALATION TRIGGERED: Lead X ignored by Sneha Patil.` [1.3]
-*   The system queries for the client manager (`System Admin`) and triggers a WhatsApp dispatch to their phone number (`+919163962356`) [1.3].
+*   The system queries for the client manager (`System Admin`) and triggers a WhatsApp dispatch to their phone number (`+919999900002`) [1.3].
 *   The log's `status` in the database changes to `"escalated_10m"`.
 
 ---

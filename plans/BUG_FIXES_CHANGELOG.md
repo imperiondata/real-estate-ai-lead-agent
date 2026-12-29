@@ -522,7 +522,7 @@ Two concurrent Twilio retries could both observe "missing" and both process. Lac
 
 ### P3.5 — SMS follow-up stop uses unscoped session id
 
-**Bug:** SMS handler used raw `From` (e.g. `+919163962356`) for FollowUpState lookup and Redis lock key. But `process_unified_lead` created FollowUpState under scoped id `{client_id}_{From}` (e.g. `1_+919163962356`). The lookup missed → follow-ups not stopped on SMS reply.
+**Bug:** SMS handler used raw `From` (e.g. `+919999900002`) for FollowUpState lookup and Redis lock key. But `process_unified_lead` created FollowUpState under scoped id `{client_id}_{From}` (e.g. `1_+919999900002`). The lookup missed → follow-ups not stopped on SMS reply.
 
 **Fix:** SMS handler now constructs `scoped_session_id = f"{current_client.id}_{raw_from}"` and uses it consistently for: FollowUpState lookup, Redis lock key, and payload. The duplicate protection scope (WebhookLog by MessageSid) remains unchanged.
 

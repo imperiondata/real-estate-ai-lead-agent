@@ -19,7 +19,7 @@ operation. Dashboard routes use `get_current_client()` (JWT) and filter all quer
 **Update (handover freeze):** to protect against identical phone numbers colliding
 across tenants — e.g. two agencies both running sandbox tests from the same WhatsApp
 number — `session_id`s are now actively prefixed with the tenant ID at the routing
-layer: `{client_id}_{raw_phone}` (e.g. `1_+919163962356`). This closes a real
+layer: `{client_id}_{raw_phone}` (e.g. `1_+919999900002`). This closes a real
 cross-tenant leakage bug caught during testing (see `BACKEND_STABILITY_REPORT.md`,
 Bugs Found and Fixed).
 

@@ -1,0 +1,6 @@
+external_id,name,phone,email,location,budget,property_type,source_verification_status,consent,notes
+"=2+2","Test Formula One","+919999900201","formula-one@example.test","Test Locality","5000000","apartment","verified","yes","@SUM(1,1)"
+"+1+1","Test Formula Two","+919999900202","formula-two@example.test","=cmd|' /C calc'!A0","5000000","apartment","verified","yes","-1+1"
+"-1+1","Test Formula Three","+919999900203","formula-three@example.test","Test Locality","5000000","apartment","verified","yes","=HYPERLINK(""http://example.test"",""click"")"
+"@SUM(1,1)","Test Formula Four","+919999900204","formula-four@example.test","Test Locality","5000000","apartment","verified","yes","	=2+2"
+"TEST-FORMULA-005","=1+1","+919999900205","formula-five@example.test","Test Locality","5000000","apartment","verified","yes","Leading equals in name"

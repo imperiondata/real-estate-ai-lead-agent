@@ -1,0 +1,51 @@
+{
+  "phase": 1,
+  "synthetic_only": true,
+  "notes": [
+    "No real client, lead, pricing, address, credential, or production ID.",
+    "Meta X-Hub-Signature-256 values are computed at test runtime from a test-only secret over raw request bytes; no secret is stored in this directory.",
+    "All phone numbers use the fake +9199999xxxxx range and emails use @example.test."
+  ],
+  "fixtures": [
+    {
+      "path": "meta_webhooks/valid_text.json",
+      "kind": "meta_webhook_body",
+      "cases": ["P1-HMAC-01", "P1-WAMID-01"],
+      "signature": "compute at runtime over raw bytes"
+    },
+    {
+      "path": "meta_webhooks/tampered_text.json",
+      "kind": "meta_webhook_body",
+      "cases": ["P1-HMAC-03", "P1-HMAC-04"],
+      "signature": "send with signature computed for valid_text.json"
+    },
+    {
+      "path": "meta_webhooks/duplicate_wamid.json",
+      "kind": "meta_webhook_body",
+      "cases": ["P1-WAMID-01", "P1-WAMID-02"],
+      "signature": "compute at runtime over raw bytes"
+    },
+    {
+      "path": "meta_webhooks/out_of_order_delivered.json",
+      "kind": "meta_webhook_body",
+      "cases": ["P1-WAMID-03"],
+      "signature": "compute at runtime over raw bytes",
+      "setup": "seed outbound message wamid.TEST-OUTBOUND-0001 as replied/terminal at timestamp 1767000100 before posting"
+    },
+    {
+      "path": "csv/leads_clean.csv",
+      "kind": "lead_csv",
+      "cases": ["P1-CSV-01"]
+    },
+    {
+      "path": "csv/leads_unverified_quarantine.csv",
+      "kind": "lead_csv",
+      "cases": ["P1-CSV-02", "P1-CSV-03"]
+    },
+    {
+      "path": "csv/leads_formula_injection.csv",
+      "kind": "lead_csv",
+      "cases": ["P1-CSV-04", "P1-CSV-05"]
+    }
+  ]
+}

@@ -1,0 +1,39 @@
+{
+  "object": "whatsapp_business_account",
+  "entry": [
+    {
+      "id": "TEST_WABA_ID_0001",
+      "changes": [
+        {
+          "field": "messages",
+          "value": {
+            "messaging_product": "whatsapp",
+            "metadata": {
+              "display_phone_number": "919999900000",
+              "phone_number_id": "TEST_PHONE_NUMBER_ID_0001"
+            },
+            "contacts": [
+              {
+                "profile": {
+                  "name": "Test Lead One"
+                },
+                "wa_id": "919999900001"
+              }
+            ],
+            "messages": [
+              {
+                "from": "919999900001",
+                "id": "wamid.TEST-INBOUND-0001",
+                "timestamp": "1767000000",
+                "text": {
+                  "body": "Hi, I want to know about Test Project Beta"
+                },
+                "type": "text"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

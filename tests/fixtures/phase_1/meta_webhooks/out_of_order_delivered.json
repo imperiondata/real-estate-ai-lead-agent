@@ -1,0 +1,40 @@
+{
+  "object": "whatsapp_business_account",
+  "entry": [
+    {
+      "id": "TEST_WABA_ID_0001",
+      "changes": [
+        {
+          "field": "messages",
+          "value": {
+            "messaging_product": "whatsapp",
+            "metadata": {
+              "display_phone_number": "919999900000",
+              "phone_number_id": "TEST_PHONE_NUMBER_ID_0001"
+            },
+            "statuses": [
+              {
+                "id": "wamid.TEST-OUTBOUND-0001",
+                "status": "delivered",
+                "timestamp": "1767000050",
+                "recipient_id": "919999900002",
+                "conversation": {
+                  "id": "TEST_CONVERSATION_0001",
+                  "expiration_timestamp": "1767086400",
+                  "origin": {
+                    "type": "service"
+                  }
+                },
+                "pricing": {
+                  "billable": true,
+                  "pricing_model": "CBP",
+                  "category": "service"
+                }
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

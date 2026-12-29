@@ -1,0 +1,4 @@
+external_id,name,phone,email,location,budget,property_type,source_verification_status,consent,notes
+TEST-CLEAN-001,Test Lead One,+919999900101,lead-one@example.test,Test Locality Test City,5000000,apartment,verified,yes,Synthetic clean row
+TEST-CLEAN-002,Test Lead Two,+919999900102,lead-two@example.test,Test Locality Test City,7500000,villa,verified,yes,Synthetic clean row
+TEST-CLEAN-003,Test Lead Three,+919999900103,lead-three@example.test,Test Locality Test City,4000000,apartment,verified,yes,Synthetic clean row

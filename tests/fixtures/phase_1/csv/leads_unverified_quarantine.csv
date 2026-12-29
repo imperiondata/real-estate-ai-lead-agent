@@ -1,0 +1,4 @@
+external_id,name,phone,email,location,budget,property_type,source_verification_status,consent,notes
+TEST-QUAR-001,Test Lead Four,+919999900111,quarantine-four@example.test,Test Locality Test City,5000000,apartment,unverified,yes,Unverified source must quarantine
+TEST-QUAR-002,Test Lead Five,+919999900112,quarantine-five@example.test,Test Locality Test City,6000000,apartment,unverified_no_consent,no,Missing consent must quarantine
+TEST-QUAR-003,Test Lead Six,+919999900113,verified-six@example.test,Test Locality Test City,7000000,villa,verified,yes,Control row may import

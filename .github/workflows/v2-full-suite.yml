@@ -6,7 +6,6 @@ on:
       - remediation/p0-security-fixes
       - feat/v2-multi-industry-staging
       - feat/v2-track-b-engine
-      - fix/pre-phase1-security-hardening
   pull_request:
     branches:
       - feat/v2-multi-industry-staging
